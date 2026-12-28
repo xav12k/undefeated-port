@@ -1,0 +1,1005 @@
+/*
+ * game_unlock.c - the cheat codes: all aliens, crystals. At the end: the preview picture in the game's menu.
+ *
+ * GALVAN keeps every alien with its tags (Gameplay.State.Available, .Enabled, .CanUnlock, .Unlocked). The button runs the game's own
+ * function "Unlock Character" for each one that is available, the way its vending machine does (type "Form"), on the game's main
+ * thread, through Unreal's own way of running a function by its name (ProcessEvent). Then it counts. If nothing changed, it has
+ * Unreal add the tag "Unlocked" itself. Aliens without any tag are not finished in the game: they are left alone.
+ * At the end, and only if there is no saved game yet, the game's own "Save GALVAN" is run, so that they stay.
+ *
+ * (0.3.9 gave the console's command "Unlock All": it does nothing in 0.19.4, and it ran "Unlock Character" without the type.)
+ * Nothing in the game's files is changed. The addresses are those of GALVAN 0.19.4; with another version the button says so.
+ */
+#define _GNU_SOURCE
+#include "w64.h"
+#include <pthread.h>
+#include <stdatomic.h>
+#include <sys/prctl.h>
+#include <sys/syscall.h>
+#include <sys/uio.h>
+#include <unistd.h>
+
+#ifndef UNLOCK_OBJECTS
+#define UNLOCK_OBJECTS 0x149404e50ull                     /* the list of all objects, see game_look.c */
+#define UNLOCK_NAMES   0x149321300ull                     /* the name table */
+#endif
+#define RUN_FUNCTION 0x1415bf7d0ull                       /* UObject::ProcessEvent(object, function, parameters) */
+#define RUN_SLOT     0x260                                /* its place in an object's table of functions */
+
+void w64_unlock_start(int others);                        /* others: also those that the game has not switched on */
+void w64_unlock_state(int out[3]);                        /* 0 nothing, 1 at work, 2 done, 3 not in the game yet, 4 did not work; unlocked; all */
+void w64_unlock_tick(CPU *c);                             /* user32.c: on the game's main thread */
+_Atomic int w64_unlock_waiting;
+void w64_crystals_start(void);                            /* the button MAX CRYSTALS */
+void w64_crystals_state(int out[3]);                      /* the same states; how many there are now; 0 */
+
+static int get(uint64_t at, void *to, size_t n)
+{
+    struct iovec l = { to, n }, r = { (void *)(uintptr_t)at, n };
+    if (at < 0x10000 || syscall(SYS_process_vm_readv, getpid(), &l, 1UL, &r, 1UL, 0UL) != (long)n) { memset(to, 0, n); return 0; }
+    return 1;
+}
+static uint64_t g64(uint64_t a) { uint64_t v; get(a, &v, 8); return v; }
+static uint32_t g32(uint64_t a) { uint32_t v; get(a, &v, 4); return v; }
+static uint32_t g16(uint64_t a) { uint16_t v; get(a, &v, 2); return v; }
+static const char *name_of(uint32_t id, char *b, size_t cap)
+{
+    const uint64_t block = g64(UNLOCK_NAMES + 0x10 + 8 * (uint64_t)(id >> 16)), at = block + 2 * (uint64_t)(id & 0xFFFF);
+    uint16_t h;
+    b[0] = 0;
+    if (!block || !get(at, &h, 2) || (h & 1)) return b;
+    size_t n = h >> 6;
+    if (n >= cap) n = cap - 1;
+    if (!get(at + 2, b, n)) n = 0;
+    b[n] = 0;
+    return b;
+}
+#define NM(at, b) name_of(g32(at), b, sizeof b)
+static uint64_t object(uint32_t i)
+{
+    const uint64_t chunk = g64(g64(UNLOCK_OBJECTS) + 8 * (uint64_t)(i >> 16));
+    return chunk ? g64(chunk + 24 * (uint64_t)(i & 0xFFFF)) : 0;
+}
+static int alive(uint64_t o) { return o && object(g32(o + 0x0C)) == o; }
+static uint64_t function(uint64_t cls, const char *name)
+{
+    char b[128];
+    for (int up = 0; cls && up < 24; up++, cls = g64(cls + 0x40)) {
+        uint64_t f = g64(cls + 0x48);
+        for (int i = 0; f && i < 4000; i++, f = g64(f + 0x28)) if (!strcmp(NM(f + 0x18, b), name)) return f;
+    }
+    return 0;
+}
+static uint64_t variable(uint64_t cls, const char *name)
+{
+    char b[128];
+    for (int up = 0; cls && up < 24; up++, cls = g64(cls + 0x40)) {
+        uint64_t p = g64(cls + 0x50);
+        for (int i = 0; p && i < 4000; i++, p = g64(p + 0x18)) if (!strcmp(NM(p + 0x20, b), name)) return p;
+    }
+    return 0;
+}
+
+/* ------------------------------------------------------------------ one call on the game's main thread */
+static struct { uint64_t obj, fn; uint8_t *parms; uint64_t list, list_is, at; size_t n; } g_job;   /* at: goes into the parameters and back */
+static _Atomic int g_done;
+typedef struct { uint64_t obj, fn; uint8_t *parms; } call_t;
+static struct { call_t *c; int n; } g_more;               /* or several, one after the other */
+void w64_unlock_tick(CPU *c)
+{
+    if (atomic_load_explicit(&w64_unlock_waiting, memory_order_acquire) != 1) return;
+    atomic_store(&w64_unlock_waiting, 0);
+    int ok = 0;
+    if (g_more.n) {
+        const uint64_t r[4] = { c->rcx, c->rdx, c->r8, c->r9 };
+        for (int i = 0; i < g_more.n; i++) {
+            const call_t *m = &g_more.c[i];
+            const uint64_t run = alive(m->obj) && alive(m->fn) ? g64(g64(m->obj) + RUN_SLOT) : 0;
+            if (run >= 0x140001000ull && run < 0x147255000ull) w64_call(c, run, 3, m->obj, m->fn, (uint64_t)(uintptr_t)m->parms);
+        }
+        c->rcx = r[0]; c->rdx = r[1]; c->r8 = r[2]; c->r9 = r[3];
+        g_more.n = 0;
+        atomic_store_explicit(&g_done, 1, memory_order_release);
+        return;
+    }
+    const uint64_t run = alive(g_job.obj) && alive(g_job.fn) ? g64(g64(g_job.obj) + RUN_SLOT) : 0;
+    if (g_job.at && g64(g_job.list) != g_job.list_is) { }                                          /* the list has moved: not now */
+    else if (run >= 0x140001000ull && run < 0x147255000ull) {
+        if (g_job.at) memcpy(g_job.parms, (void *)(uintptr_t)g_job.at, g_job.n);
+        const uint64_t r[4] = { c->rcx, c->rdx, c->r8, c->r9 };
+        w64_call(c, run, 3, g_job.obj, g_job.fn, (uint64_t)(uintptr_t)g_job.parms);
+        c->rcx = r[0]; c->rdx = r[1]; c->r8 = r[2]; c->r9 = r[3];
+        if (g_job.at) memcpy((void *)(uintptr_t)g_job.at, g_job.parms, g_job.n);
+        ok = 1;
+    }
+    atomic_store_explicit(&g_done, ok ? 1 : -1, memory_order_release);
+}
+/* Runs it and waits for the end. The parameters stay (they are never freed: the game may still hold something out of them). */
+static int run_one(uint64_t obj, uint64_t fn, uint8_t *parms, uint64_t list, uint64_t list_is, uint64_t at, size_t n);
+static pthread_mutex_t g_one = PTHREAD_MUTEX_INITIALIZER;   /* (the menu's thread asks too) */
+static int run_with(uint64_t obj, uint64_t fn, uint8_t *parms, uint64_t list, uint64_t list_is, uint64_t at, size_t n)
+{
+    pthread_mutex_lock(&g_one);
+    const int ok = run_one(obj, fn, parms, list, list_is, at, n);
+    pthread_mutex_unlock(&g_one);
+    return ok;
+}
+static int run_many(call_t *c, int n)                     /* a few in each picture, so that none takes long */
+{
+    int ok = 1;
+    for (int i = 0; ok && i < n; i += 12) {
+        pthread_mutex_lock(&g_one);
+        g_more.c = c + i; g_more.n = n - i < 12 ? n - i : 12;
+        ok = run_one(0, 0, NULL, 0, 0, 0, 0);
+        g_more.n = 0;
+        pthread_mutex_unlock(&g_one);
+    }
+    return ok;
+}
+static int run_one(uint64_t obj, uint64_t fn, uint8_t *parms, uint64_t list, uint64_t list_is, uint64_t at, size_t n)
+{
+    g_job.obj = obj; g_job.fn = fn; g_job.parms = parms; g_job.list = list; g_job.list_is = list_is; g_job.at = at; g_job.n = n;
+    atomic_store(&g_done, 0);
+    atomic_store_explicit(&w64_unlock_waiting, 1, memory_order_release);
+    for (int i = 0; i < 2000; i++) {
+        const int d = atomic_load_explicit(&g_done, memory_order_acquire);
+        if (d) return d > 0;
+        usleep(5000);
+    }
+    int still = 1;
+    if (atomic_compare_exchange_strong(&w64_unlock_waiting, &still, 0)) { w64_log("[unlock] the game's main thread does not answer"); return 0; }
+    while (!atomic_load_explicit(&g_done, memory_order_acquire)) usleep(20000);                   /* it has begun: wait for the end */
+    return atomic_load(&g_done) > 0;
+}
+
+static int run(uint64_t obj, uint64_t fn, uint8_t *parms) { return run_with(obj, fn, parms, 0, 0, 0, 0); }
+
+/* the number of a name in Unreal's table; 0 if it has none */
+static uint32_t name_id(const char *name)
+{
+    const size_t want = strlen(name);
+    const uint32_t blocks = g32(UNLOCK_NAMES + 8);
+    static uint8_t b[0x20000 + 2048];
+    for (uint32_t k = 0; k <= blocks && k < 8192; k++) {
+        const uint64_t at = g64(UNLOCK_NAMES + 0x10 + 8 * (uint64_t)k);
+        if (!at) break;
+        size_t have = 0;
+        while (have < 0x20000 && get(at + have, b + have, 4096)) have += 4096;
+        for (size_t i = 0; i + 2 <= have;) {
+            uint16_t h;
+            memcpy(&h, b + i, 2);
+            const size_t n = h >> 6;
+            if (!n) break;
+            if (!(h & 1) && n == want && i + 2 + n <= have && !strncasecmp((char *)b + i + 2, name, n)) return k << 16 | (uint32_t)(i / 2);
+            i += 2 + n * (h & 1 ? 2 : 1);
+            i += i & 1;
+        }
+    }
+    return 0;
+}
+
+/* ------------------------------------------------------------------ parameters */
+#define P_PARM 0x80u
+#define P_OUT  0x100u
+#define P_RET  0x400u
+static uint8_t *room_for(uint64_t fn)
+{
+    const size_t n = ((size_t)g16(fn + 0xB6) + 64 + 63) & ~(size_t)63;
+    uint8_t *p = aligned_alloc(64, n);
+    if (p) memset(p, 0, n);
+    return p;
+}
+/* the next parameter of that kind that goes in (out = 0) or comes out (out = 1) */
+static uint64_t parm(uint64_t fn, const char *name, const char *kind, int out)
+{
+    char b[128];
+    uint64_t p = g64(fn + 0x50);
+    for (int i = 0; p && i < 64; i++, p = g64(p + 0x18)) {
+        const uint32_t f = g32(p + 0x38);
+        if (!(f & P_PARM)) continue;
+        if (out ? !(f & P_OUT) : (f & P_RET) != 0) continue;
+        if (name && strcmp(NM(p + 0x20, b), name)) continue;
+        if (kind && !strstr(NM(g64(p + 8), b), kind)) continue;
+        return p;
+    }
+    return 0;
+}
+static int set_parm(uint64_t fn, uint8_t *parms, const char *name, const void *v, size_t n)
+{
+    const uint64_t p = parm(fn, name, NULL, 0);
+    if (!p || g32(p + 0x34) < n) return 0;
+    memcpy(parms + g32(p + 0x44), v, n);
+    return 1;
+}
+static void tell_function(uint64_t fn)
+{
+    char line[900], b[128], k[64];
+    int n = snprintf(line, sizeof line, "%s(", NM(fn + 0x18, b));
+    uint64_t p = g64(fn + 0x50);
+    for (int i = 0; p && i < 24 && n < (int)sizeof line - 220; i++, p = g64(p + 0x18)) {
+        const uint32_t f = g32(p + 0x38);
+        if (f & P_PARM) n += snprintf(line + n, sizeof line - (size_t)n, "%s%s %s", f & P_OUT ? " out " : " ", NM(g64(p + 8), k), NM(p + 0x20, b));
+    }
+    w64_log("[unlock]   %s )", line);
+}
+
+/* ------------------------------------------------------------------ the list of aliens */
+typedef struct { uint64_t at, tags; } alien_t;            /* its key (40 bytes: which file it is) and its tags */
+static uint64_t g_list, g_list_is;                        /* where the game keeps the list, and where its pieces are */
+static alien_t g_rest[256];                               /* aliens without a tag that have a character to turn into */
+static int g_rests;
+static int g_unfinished;                                  /* aliens without a tag */
+static int has_tag(uint64_t tags, const char *yes, const char *no)
+{
+    char b[128];
+    const uint64_t d = g64(tags); const int n = (int)g32(tags + 8);
+    for (int i = 0; i < n && i < 32; i++) if (strcasestr(NM(d + 8 * (uint64_t)i, b), yes) && !(no && strcasestr(b, no))) return 1;
+    return 0;
+}
+/* those that are only a name in 0.19.4: no character (TBP_...) in the game's list of files */
+static int has_character(const char *n)
+{
+    static const char *const no[] = { "Eyeguy", "Astrodactyl", "Atomix", "BallWeevil", "Gutrot", "KickinHawk", "PeskyDust", "Toepick",
+        "Walkatrout", "Whampire", "Gax", "Overflow", "Slapback" };
+    for (size_t i = 0; i < sizeof no / sizeof *no; i++) if (strcasestr(n, no[i])) return 0;
+    return 1;
+}
+static int entries(uint64_t game, uint64_t cls, const char *map, alien_t *to, int cap)
+{
+    char b[128];
+    const uint64_t p = variable(cls, map);
+    if (!p) return 0;
+    const uint64_t at = game + g32(p + 0x44), d = g64(at);
+    const int n = (int)g32(at + 8), vo = (int)g32(p + 0x80), sz = (int)g32(p + 0x8C);
+    int m = 0;
+    g_list = at; g_list_is = d; g_unfinished = g_rests = 0;
+    if (sz < 48 || sz > 4096 || vo < 40 || vo + 32 > sz) return 0;
+    for (int i = 0; i < n && i < 1000 && m < cap; i++) {
+        const uint64_t e = d + (uint64_t)i * (uint64_t)sz;
+        if (!*NM(e + 16, b) || !strcmp(b, "None")) continue;
+        if ((int)g32(e + (uint64_t)vo + 8) <= 0) {
+            g_unfinished++;
+            if (has_character(b) && g_rests < 256) g_rest[g_rests++] = (alien_t){ e, e + (uint64_t)vo };
+            continue;
+        }
+        to[m++] = (alien_t){ e, e + (uint64_t)vo };
+    }
+    return m;
+}
+static int aliens(uint64_t game, uint64_t cls, alien_t *to, int cap) { return entries(game, cls, "Transformations", to, cap); }
+static int count_open(const alien_t *a, int n)
+{
+    int m = 0;
+    for (int i = 0; i < n; i++) m += has_tag(a[i].tags, "State.Unlocked", NULL);
+    return m;
+}
+/* which tags there are, and how often: tells whether something changed */
+static void tell_tags(const char *when, const alien_t *a, int n)
+{
+    static struct { char s[96]; int n; } t[40];
+    char line[1400], b[128];
+    int m = 0, k = 0;
+    for (int i = 0; i < n; i++) {
+        const uint64_t d = g64(a[i].tags); const int c = (int)g32(a[i].tags + 8);
+        for (int j = 0; j < c && j < 32; j++) {
+            int x = 0;
+            NM(d + 8 * (uint64_t)j, b);
+            while (x < m && strncmp(t[x].s, b, sizeof t[x].s - 1)) x++;
+            if (x == m) { if (m == 40) continue; snprintf(t[m].s, sizeof t[m].s, "%.95s", b); t[m++].n = 0; }
+            t[x].n++;
+        }
+    }
+    line[0] = 0;
+    for (int i = 0; i < m && k < (int)sizeof line - 120; i++) k += snprintf(line + k, sizeof line - (size_t)k, " %s x%d", t[i].s, t[i].n);
+    w64_log("[unlock] %s: %d aliens, %d unlocked, %d more not finished in the game; tags:%s", when, n, count_open(a, n), g_unfinished, line);
+}
+
+/* ------------------------------------------------------------------ */
+static _Atomic int g_state, g_have, g_all;
+static uint64_t g_game, g_tags;                           /* the game's main object, Unreal's helper for tags */
+static void look(void)
+{
+    char a[128];
+    const uint32_t num = g32(UNLOCK_OBJECTS + 0x14);
+    g_game = g_tags = 0;
+    if (num < 1000 || num > 8000000) return;
+    for (uint32_t i = 0; i < num && !(g_game && g_tags); i++) {
+        const uint64_t o = object(i), k = o ? g64(o + 0x10) : 0;
+        if (!k) continue;
+        const int first = (g32(o + 8) & 0x10) != 0;       /* the pattern of its class, not a real one */
+        NM(k + 0x18, a);
+        if (!strcmp(a, "Galvan_GameInstance_C")) { if (!first) g_game = o; }
+        else if (!strcmp(a, "BlueprintGameplayTagLibrary")) { if (first) g_tags = o; }
+    }
+}
+/* the game's own way, for one alien */
+static int by_game(uint64_t fn, uint64_t key, uint32_t form, const alien_t *a)
+{
+    const uint32_t type[2] = { form, 0 };
+    uint8_t *p = room_for(fn);
+    return p && get(a->at, p + g32(key + 0x44), 40) && set_parm(fn, p, "Type", type, 8) && run(g_game, fn, p);
+}
+static int all_by_game(uint64_t cls, const alien_t *a, int n)
+{
+    const uint64_t fn = function(cls, "Unlock Character"), key = fn ? parm(fn, NULL, "SoftObjectProperty", 0) : 0;
+    const uint32_t form = name_id("Form");
+    if (fn) tell_function(fn);
+    if (!key || g32(key + 0x34) != 40 || !form) { w64_log("[unlock] the game's own way is not there (type %u)", form); return 0; }
+    int m = 0;
+    for (int i = 0; i < n; i++) {
+        if (has_tag(a[i].tags, "State.Unlocked", NULL)) continue;
+        if (g64(g_list) != g_list_is) { w64_log("[unlock] the list has moved after %d", m); return m; }
+        if (!by_game(fn, key, form, &a[i])) return m;
+        m++;
+        usleep(60000);
+        if (m == 3 && !has_tag(a[i].tags, "State.Unlocked", NULL)) {      /* it may take a moment */
+            usleep(700000);
+            if (!has_tag(a[i].tags, "State.Unlocked", NULL)) { w64_log("[unlock] the game's own way changes nothing"); return m; }
+        }
+    }
+    w64_log("[unlock] %d aliens the game's own way", m);
+    return m;
+}
+/* the tag itself, added by Unreal: it owns the memory of the list */
+static void all_by_tag(const alien_t *a, int n)
+{
+    const uint64_t fn = g_tags ? function(g64(g_tags + 0x10), "AddGameplayTag") : 0;
+    const uint64_t box = fn ? parm(fn, "TagContainer", NULL, 0) : 0;
+    const uint32_t tag[2] = { name_id("Gameplay.State.Unlocked"), 0 };
+    if (!box || g32(box + 0x44) || g32(box + 0x34) != 32 || !tag[0]) { w64_log("[unlock] no way to add a tag"); return; }
+    int m = 0;
+    for (int i = 0; i < n; i++) {
+        if (has_tag(a[i].tags, "State.Unlocked", NULL)) continue;
+        uint8_t *p = room_for(fn);
+        if (!p || !set_parm(fn, p, "Tag", tag, 8) || !run_with(g_tags, fn, p, g_list, g_list_is, a[i].tags, 32)) break;
+        m++;
+    }
+    w64_log("[unlock] the tag added to %d aliens", m);
+}
+/* the aliens that the game has not switched on: all four tags, the way the others have them */
+static void the_rest(void)
+{
+    static const char *const tags[] = { "Gameplay.State.Available", "Gameplay.State.Enabled", "Gameplay.State.CanUnlock", "Gameplay.State.Unlocked" };
+    char b[128], line[1200];
+    const uint64_t fn = g_tags ? function(g64(g_tags + 0x10), "AddGameplayTag") : 0;
+    const uint64_t box = fn ? parm(fn, "TagContainer", NULL, 0) : 0;
+    uint32_t id[4];
+    int k = 0;
+    line[0] = 0;
+    for (int i = 0; i < g_rests && k < (int)sizeof line - 130; i++) k += snprintf(line + k, sizeof line - (size_t)k, " %s", NM(g_rest[i].at + 16, b));
+    w64_log("[unlock] %d without a tag, %d of them with a character:%s", g_unfinished, g_rests, line);
+    for (int t = 0; t < 4; t++) if (!(id[t] = name_id(tags[t]))) { w64_log("[unlock] no tag %s", tags[t]); return; }
+    if (!box || g32(box + 0x44) || g32(box + 0x34) != 32) { w64_log("[unlock] no way to add a tag"); return; }
+    for (int i = 0; i < g_rests; i++) for (int t = 0; t < 4; t++) {
+        const uint32_t tag[2] = { id[t], 0 };
+        uint8_t *p = room_for(fn);
+        if (!p || !set_parm(fn, p, "Tag", tag, 8) || !run_with(g_tags, fn, p, g_list, g_list_is, g_rest[i].tags, 32)) return;
+    }
+}
+/* The Omnitrixes: the same kind of list, "Unlock Omnitrix" is the game's function. In the game's menu they are bought with crystals
+ * by holding UNLOCK; a code of their own opens them all. Those without a tag are not finished in the game. */
+static _Atomic int g_ostate, g_ohave, g_oall;
+static int omnitrixes(uint64_t cls)
+{
+    static alien_t a[64];
+    char b[128], line[900];
+    int n = entries(g_game, cls, "Omnitrixes", a, 64), k = 0;
+    line[0] = 0;
+    for (int i = 0; i < n && k < (int)sizeof line - 130; i++) k += snprintf(line + k, sizeof line - (size_t)k, " %s%s", NM(a[i].at + 16, b), has_tag(a[i].tags, "State.Unlocked", NULL) ? " (open)" : "");
+    w64_log("[omnitrix] %d, %d more without a tag:%s", n, g_unfinished, line);
+    if (!n) return 3;
+    tell_tags("omnitrixes before", a, n);
+    atomic_store(&g_oall, n); atomic_store(&g_ohave, count_open(a, n));
+    if (count_open(a, n) == n) return 2;
+    const uint64_t fn = function(cls, "Unlock Omnitrix"), key = fn ? parm(fn, NULL, "SoftObjectProperty", 0) : 0;
+    if (fn) tell_function(fn);
+    for (int i = 0; key && g32(key + 0x34) == 40 && i < n; i++) {
+        if (has_tag(a[i].tags, "State.Unlocked", NULL)) continue;
+        uint8_t *p = room_for(fn);
+        if (g64(g_list) != g_list_is || !p || !get(a[i].at, p + g32(key + 0x44), 40) || !run(g_game, fn, p)) break;
+        usleep(60000);
+    }
+    usleep(500000);
+    n = entries(g_game, cls, "Omnitrixes", a, 64);
+    if (n && count_open(a, n) < n) { all_by_tag(a, n); usleep(200000); n = entries(g_game, cls, "Omnitrixes", a, 64); }
+    tell_tags("omnitrixes after", a, n);
+    atomic_store(&g_ohave, count_open(a, n));
+    return n && count_open(a, n) == n ? 2 : 4;
+}
+/* The powers: the features of the Omnitrixes ("Features": ultimate forms, master control, ...) and what each alien can do ("Abilities").
+ * The same kind of list again. The features go the game's way first, because the Omnitrix that is worn listens to it. */
+static _Atomic int g_pstate, g_phave, g_pall;
+static void features_by_game(uint64_t cls, const alien_t *a, int n)
+{
+    static const char *const way[] = { "Unlock Feature", "Set Feature Unlocked" };
+    char b[128];
+    for (int w = 0; w < 2; w++) {
+        const uint64_t fn = function(cls, way[w]), key = fn ? parm(fn, NULL, "SoftObjectProperty", 0) : 0;
+        if (fn) tell_function(fn);
+        if (!key || g32(key + 0x34) != 40) continue;
+        for (int i = 0; i < n; i++) {
+            if (has_tag(a[i].tags, "State.Unlocked", NULL)) continue;
+            uint8_t *p = room_for(fn);
+            if (g64(g_list) != g_list_is || !p || !get(a[i].at, p + g32(key + 0x44), 40)) return;
+            uint64_t q = g64(fn + 0x50);
+            for (int k = 0; q && k < 24; k++, q = g64(q + 0x18)) {                 /* yes to "unlocked", no to a message about it */
+                const uint32_t f = g32(q + 0x38);
+                if ((f & P_PARM) && !(f & P_RET) && !strcmp(NM(g64(q + 8), b), "BoolProperty") && !strcasestr(NM(q + 0x20, b), "notif") && !strcasestr(b, "show")) p[g32(q + 0x44)] = 1;
+            }
+            if (!run(g_game, fn, p)) return;
+            usleep(60000);
+        }
+        usleep(300000);
+        if (count_open(a, n) == n) return;
+    }
+}
+static int powers(uint64_t cls)
+{
+    static const char *const map[] = { "Features", "Abilities" };
+    static alien_t a[512];
+    char b[128];
+    static char line[2600];
+    int all = 0, open = 0;
+    for (int w = 0; w < 2; w++) {
+        int n = entries(g_game, cls, map[w], a, 512), k = 0;
+        line[0] = 0;
+        for (int i = 0; i < n && w == 0; i++) k += snprintf(line + k, sizeof line - (size_t)k, " %s%s", NM(a[i].at + 16, b), has_tag(a[i].tags, "State.Unlocked", NULL) ? " (open)" : "");
+        w64_log("[powers] %s: %d, %d more without a tag:%s", map[w], n, g_unfinished, line);
+        if (!n) continue;
+        tell_tags(map[w], a, n);
+        if (w == 0 && count_open(a, n) < n) { features_by_game(cls, a, n); n = entries(g_game, cls, map[w], a, 512); }
+        if (count_open(a, n) < n) { all_by_tag(a, n); usleep(200000); n = entries(g_game, cls, map[w], a, 512); }
+        tell_tags(map[w], a, n);
+        all += n; open += count_open(a, n);
+        atomic_store(&g_pall, all); atomic_store(&g_phave, open);
+    }
+    return !all ? 3 : open == all ? 2 : 4;
+}
+/* which features each Omnitrix has: the ultimate forms need one that knows them */
+static void who_has_what(void)
+{
+    char b[128], line[900];
+    const uint32_t num = g32(UNLOCK_OBJECTS + 0x14);
+    for (uint32_t i = 0; i < num && i < 4000000; i++) {
+        const uint64_t o = object(i);
+        if (!o || strncmp(NM(o + 0x18, b), "DA_", 3)) continue;
+        if (!strstr(b, "Prototype") && !strstr(b, "Recalibrated") && !strstr(b, "Ultimatrix") && !strstr(b, "Official")) continue;
+        const uint64_t f = variable(g64(o + 0x10), "Features");
+        if (!f || strcmp(NM(g64(f + 8), line), "ArrayProperty")) continue;
+        const uint64_t at = o + g32(f + 0x44), d = g64(at);
+        const int n = (int)g32(at + 8);
+        int k = snprintf(line, sizeof line, "%s:", b);
+        for (int j = 0; j < n && j < 16; j++) k += snprintf(line + k, sizeof line - (size_t)k, " %s", NM(d + 40 * (uint64_t)j + 16, b));
+        w64_log("[powers] %s", line);
+    }
+}
+int w64_save_seen;                                        /* game_look.c: there is a saved game, or was one written */
+static void save(uint64_t cls)
+{
+    const uint64_t fn = function(cls, "Save GALVAN");
+    if (!fn) return;
+    tell_function(fn);
+    if (w64_save_seen) { w64_log("[unlock] there is a saved game: left to the game"); return; }
+    if (parm(fn, NULL, NULL, 0)) { w64_log("[unlock] not saved: it wants to know something"); return; }
+    uint8_t *p = room_for(fn);
+    w64_log("[unlock] the game is asked to save: %s", p && run(g_game, fn, p) ? "done" : "no");
+}
+static void *unlock_main(void *u)
+{
+    const int others = u != NULL;
+    prctl(PR_SET_NAME, "IO-unlock", 0, 0, 0);
+    static alien_t a[512];
+    static const uint8_t is[] = { 0x40, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x81, 0xEC, 0x00 };
+    int result = 4;
+    if (g_nmods <= 0 || g_mods[0].base != 0x140000000ull || g_mods[0].size < 0x9f00000 || memcmp((void *)(uintptr_t)RUN_FUNCTION, is, sizeof is)) {
+        w64_log("[unlock] another version of the game");
+        goto end;
+    }
+    look();
+    const uint64_t cls = g_game ? g64(g_game + 0x10) : 0;
+    int n = cls ? aliens(g_game, cls, a, 512) : 0;
+    if (!n) { w64_log("[unlock] no list of aliens yet"); result = 3; goto end; }
+    if (g64(g64(g_game) + RUN_SLOT) != RUN_FUNCTION) { w64_log("[unlock] the game's table of functions is another one"); goto end; }
+    tell_tags("before", a, n);
+    const int before = count_open(a, n);
+    int now = before;
+    atomic_store(&g_all, n); atomic_store(&g_have, now);
+    for (int go = 0; go < 3 && now < n; go++) {
+        if (go == 1 && now == before) continue;           /* (again only if the list moved on the way) */
+        if (go < 2) all_by_game(cls, a, n);
+        else all_by_tag(a, n);
+        usleep(500000);
+        n = aliens(g_game, cls, a, 512); now = count_open(a, n);
+        tell_tags(go < 2 ? "after the game's own way" : "after the tag", a, n);
+    }
+    atomic_store(&g_all, n); atomic_store(&g_have, now);
+    if (others) {
+        if (!g_rests) w64_log("[unlock] no others");
+        the_rest();
+        usleep(300000);
+        n = aliens(g_game, cls, a, 512); now = count_open(a, n);
+        tell_tags("with the others", a, n);
+        atomic_store(&g_all, n); atomic_store(&g_have, now);
+    }
+    if (now > before) save(cls);
+    result = n && now == n ? 2 : 4;
+end:
+    atomic_store(&g_state, result);
+    return NULL;
+}
+/* ------------------------------------------------------------------ crystals */
+/* The game calls them Money: a number in its main object (500 at the start), which its rewards raise with "Increase Money". The button
+ * runs that function with what is missing to 9,999,999, so that the menus hear of it; only if nothing changes the number itself is set. */
+#ifndef CRYSTALS
+#define CRYSTALS 9999999ll
+#endif
+static _Atomic int g_cstate, g_cnow;
+static void *crystals_main(void *u)
+{
+    (void)u;
+    prctl(PR_SET_NAME, "IO-crystals", 0, 0, 0);
+    static const uint8_t is[] = { 0x40, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x81, 0xEC, 0x00 };
+    static const char *const kind[] = { "Int64Property", "IntProperty", "DoubleProperty", "FloatProperty" };
+    char b[128];
+    int result = 4;
+    if (g_nmods <= 0 || g_mods[0].base != 0x140000000ull || g_mods[0].size < 0x9f00000 || memcmp((void *)(uintptr_t)RUN_FUNCTION, is, sizeof is)) {
+        w64_log("[crystals] another version of the game");
+        goto end;
+    }
+    look();
+    const uint64_t cls = g_game ? g64(g_game + 0x10) : 0, var = cls ? variable(cls, "Money") : 0;
+    if (!cls) { result = 3; goto end; }
+    if (!var || strcmp(NM(g64(var + 8), b), "Int64Property") || g64(g64(g_game) + RUN_SLOT) != RUN_FUNCTION) { w64_log("[crystals] no such number in the game"); goto end; }
+    const uint64_t at = g_game + g32(var + 0x44);
+    const long long before = (long long)g64(at);
+    if (before < CRYSTALS) {
+        const uint64_t fn = function(cls, "Increase Money");
+        uint64_t in = 0;
+        int k = 0;
+        if (fn) tell_function(fn);
+        for (; fn && k < 4; k++) if ((in = parm(fn, NULL, kind[k], 0)) != 0) break;
+        uint8_t *p = in ? room_for(fn) : NULL;
+        if (p) {
+            const long long more = CRYSTALS - before;
+            uint8_t *to = p + g32(in + 0x44);
+            if (k == 0) memcpy(to, &more, 8);
+            else if (k == 1) { const int32_t v = (int32_t)more; memcpy(to, &v, 4); }
+            else if (k == 2) { const double v = (double)more; memcpy(to, &v, 8); }
+            else { const float v = (float)more; memcpy(to, &v, 4); }
+            w64_log("[crystals] the game's own way: %s", run(g_game, fn, p) ? "done" : "no answer");
+            usleep(300000);
+        }
+        if (alive(g_game) && (long long)g64(at) < CRYSTALS) {
+            w64_log("[crystals] now %lld: the number itself is set", (long long)g64(at));
+            __atomic_store_n((long long *)(uintptr_t)at, CRYSTALS, __ATOMIC_RELAXED);
+        }
+    }
+    const long long now = (long long)g64(at);
+    w64_log("[crystals] %lld -> %lld", before, now);
+    atomic_store(&g_cnow, now > 0x7fffffff ? 0x7fffffff : (int)now);
+    result = now >= CRYSTALS ? 2 : 4;
+end:
+    atomic_store(&g_cstate, result);
+    return NULL;
+}
+static _Atomic int g_state, g_cstate, g_ostate, g_pstate;
+static int busy(int x) { (void)x; return atomic_load(&g_state) == 1 || atomic_load(&g_cstate) == 1 || atomic_load(&g_ostate) == 1 || atomic_load(&g_pstate) == 1; }
+void w64_crystals_start(void)
+{
+    pthread_t t;
+    if (busy(0) || atomic_exchange(&g_cstate, 1) == 1) return;       /* (one at a time: they share g_job) */
+    if (pthread_create(&t, NULL, crystals_main, NULL)) atomic_store(&g_cstate, 4); else pthread_detach(t);
+}
+void w64_crystals_state(int out[3]) { out[0] = atomic_load(&g_cstate); out[1] = atomic_load(&g_cnow); out[2] = 0; }
+
+static void *omnitrix_main(void *u)
+{
+    const int what = u != NULL;                           /* the powers, not the Omnitrixes */
+    prctl(PR_SET_NAME, "IO-omnitrix", 0, 0, 0);
+    static const uint8_t is[] = { 0x40, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x81, 0xEC, 0x00 };
+    int result = 4;
+    if (g_nmods <= 0 || g_mods[0].base != 0x140000000ull || g_mods[0].size < 0x9f00000 || memcmp((void *)(uintptr_t)RUN_FUNCTION, is, sizeof is)) w64_log("[omnitrix] another version of the game");
+    else {
+        look();
+        const uint64_t cls = g_game ? g64(g_game + 0x10) : 0;
+        if (!cls) result = 3;
+        else if (g64(g64(g_game) + RUN_SLOT) != RUN_FUNCTION) w64_log("[omnitrix] the game's table of functions is another one");
+        else if (what) { result = powers(cls); who_has_what(); if (atomic_load(&g_phave)) save(cls); }
+        else { const int before = atomic_load(&g_ohave); result = omnitrixes(cls); if (atomic_load(&g_ohave) > before) save(cls); }
+    }
+    atomic_store(what ? &g_pstate : &g_ostate, result);
+    return NULL;
+}
+void w64_omnitrix_start(void)
+{
+    pthread_t t;
+    if (busy(0) || atomic_exchange(&g_ostate, 1) == 1) return;
+    atomic_store(&g_ohave, 0); atomic_store(&g_oall, 0);
+    if (pthread_create(&t, NULL, omnitrix_main, NULL)) atomic_store(&g_ostate, 4); else pthread_detach(t);
+}
+void w64_powers_start(void)
+{
+    pthread_t t;
+    if (busy(0) || atomic_exchange(&g_pstate, 1) == 1) return;
+    atomic_store(&g_phave, 0); atomic_store(&g_pall, 0);
+    if (pthread_create(&t, NULL, omnitrix_main, (void *)1)) atomic_store(&g_pstate, 4); else pthread_detach(t);
+}
+void w64_powers_state(int out[3]) { out[0] = atomic_load(&g_pstate); out[1] = atomic_load(&g_phave); out[2] = atomic_load(&g_pall); }
+void w64_omnitrix_state(int out[3]) { out[0] = atomic_load(&g_ostate); out[1] = atomic_load(&g_ohave); out[2] = atomic_load(&g_oall); }
+
+void w64_unlock_start(int others)
+{
+    pthread_t t;
+    if (busy(0) || atomic_exchange(&g_state, 1) == 1) return;
+    atomic_store(&g_have, 0); atomic_store(&g_all, 0);
+    if (pthread_create(&t, NULL, unlock_main, others ? (void *)1 : NULL)) atomic_store(&g_state, 4); else pthread_detach(t);
+}
+void w64_unlock_state(int out[3]) { out[0] = atomic_load(&g_state); out[1] = atomic_load(&g_have); out[2] = atomic_load(&g_all); }
+
+/* ------------------------------------------------------------------ the game menu's preview picture */
+/* The game's menu shows the chosen alien or Omnitrix as a second picture of a small 3D room, 1980 x 1080 whatever the resolution is:
+ * more work for a phone's graphics chip than the city behind it. While a menu is open (the game shows its pointer) this looks for
+ * such pictures and has Unreal make them half as wide and high ("ResizeRenderTarget2D"). */
+int w64_user32_cursor_shown(void) __attribute__((weak));
+static uint64_t g_rt_cls, g_draw;                         /* the class of these pictures, Unreal's helper for them */
+static uint32_t g_rt_w, g_rt_h;                           /* where their size is in them */
+static uint64_t g_small[32]; static int g_smalls;
+static void smaller(uint64_t o)
+{
+    uint32_t w = g32(o + g_rt_w), h = g32(o + g_rt_h);
+    char b[128];
+    if (w < 1600 || w > 4096 || h < 900 || h > 2304 || w * 10 < h * 13 || w * 10 > h * 26) return;       /* (a screen's shape) */
+    int tries = 0;
+    for (int i = 0; i < g_smalls; i++) tries += g_small[i] == o;
+    if (tries >= 3 || g_smalls >= 32) return;
+    g_small[g_smalls++] = o;
+    const uint64_t fn = function(g64(g_draw + 0x10), "ResizeRenderTarget2D");
+    uint8_t *p = fn ? room_for(fn) : NULL;
+    const uint32_t nw = w / 2, nh = h / 2;
+    if (!p || !set_parm(fn, p, "TextureRenderTarget", &o, 8) || !set_parm(fn, p, "Width", &nw, 4) || !set_parm(fn, p, "Height", &nh, 4)) { w64_log("[menu] no way to change a picture's size"); if (fn) tell_function(fn); return; }
+    const int ok = run(g_draw, fn, p);
+    w64_log("[menu] the preview %s: %u x %u -> %u x %u%s", NM(o + 0x18, b), w, h, g32(o + g_rt_w), g32(o + g_rt_h), ok ? "" : " (no answer)");
+}
+/* every object's class, a thousand at a time */
+static int find_pictures(void)
+{
+    enum { N = 1000 };
+    static struct { uint64_t o, x[2]; } item[N];
+    static uint64_t k[N], seen[8192];
+    static struct iovec r[N];
+    char b[128];
+    const uint32_t num = g32(UNLOCK_OBJECTS + 0x14);
+    uint64_t found[32];
+    int n = 0;
+    if (num < 1000 || num > 8000000) return 0;
+    const int learn = !g_rt_cls;                          /* the first time: which class it is */
+    if (learn) { memset(seen, 0, sizeof seen); g_draw = 0; }
+    for (uint32_t i = 0; i < num;) {
+        uint32_t m = num - i < N ? num - i : N;
+        if ((i & 0xFFFF) + m > 0x10000) m = 0x10000 - (i & 0xFFFF);
+        const uint64_t chunk = g64(g64(UNLOCK_OBJECTS) + 8 * (uint64_t)(i >> 16));
+        if (!chunk || !get(chunk + 24 * (uint64_t)(i & 0xFFFF), item, 24 * (size_t)m)) { i += m; continue; }
+        i += m;
+        uint32_t c = 0;
+        for (uint32_t j = 0; j < m; j++) if (item[j].o > 0x10000) { item[c].o = item[j].o; r[c].iov_base = (void *)(uintptr_t)(item[j].o + 0x10); r[c++].iov_len = 8; }
+        for (uint32_t at = 0; at < c;) {
+            struct iovec l = { k + at, 8 * (size_t)(c - at) };
+            const long got = syscall(SYS_process_vm_readv, getpid(), &l, 1UL, r + at, (unsigned long)(c - at), 0UL);
+            const uint32_t have = got > 0 ? (uint32_t)(got / 8) : 0;
+            for (uint32_t j = at; j < at + have; j++) {
+                if (!learn) { if (k[j] == g_rt_cls && n < 32) found[n++] = item[j].o; continue; }
+                uint32_t q = (uint32_t)(k[j] >> 4) * 2654435761u >> 19;
+                int tries = 0;
+                while (seen[q] && seen[q] != k[j] && tries++ < 64) q = (q + 1) & 8191;
+                if (seen[q] == k[j]) continue;
+                seen[q] = k[j];
+                NM(k[j] + 0x18, b);
+                if (!strcmp(b, "KismetRenderingLibrary")) g_draw = item[j].o;
+                else if (!strcmp(b, "TextureRenderTarget2D")) {
+                    const uint64_t w = variable(k[j], "SizeX"), h = variable(k[j], "SizeY");
+                    if (w && h) { g_rt_w = g32(w + 0x44); g_rt_h = g32(h + 0x44); g_rt_cls = k[j]; }
+                }
+            }
+            at += have;
+            if (at < c) at++;                             /* (one that has just gone) */
+        }
+    }
+    if (learn) {
+        if (!g_draw) g_rt_cls = 0;                        /* both or none */
+        return g_rt_cls ? find_pictures() : 0;
+    }
+    for (int i = 0; i < n; i++) if (!(g32(found[i] + 8) & 0x10)) smaller(found[i]);
+    return n;
+}
+/* ------------------------------------------------------------------ the city */
+/* What the main thread, the one that is full, spends its time on in the streets (0.3.21's log, "[scripts]"): the traffic, cars with
+ * real physics whose script "Drive" runs on a timer, so that with fewer pictures a second it runs several times in each; walking
+ * people, 8 to each path; and small scripts that look around in every picture. So:
+ *  - a timer of the traffic runs once in a picture at most;
+ *  - the small scripts look around a few times a second;
+ *  - Low: two of three cars are parked: hidden, no collision, no physics, no ticks, no timer. They still exist, so that no script
+ *    misses them. A path has 3 people instead of 8, the others are put away the same way.
+ * Looked through every 10 s, on this thread; the game's own functions do it, on the main thread. */
+enum { K_NONE = 1, K_CAR, K_DRIVE, K_OBSTACLE, K_PATH, K_CROWD, K_SKY, K_NEAR, K_DATA, K_TIMER, K_MESH, K_WIDGET, K_BAR, K_KINDS };
+static struct { uint64_t cls; int n; uint8_t kind; } g_cls[16384];
+typedef struct { uint64_t o; int kind; } thing_t;
+static int kind_of(uint64_t cls)
+{
+    char b[128];
+    for (int up = 0; cls && up < 12; up++, cls = g64(cls + 0x40)) {
+        NM(cls + 0x18, b);
+        if (!strcmp(b, "Actor") || !strcmp(b, "ActorComponent")) break;
+        if (!strcmp(b, "BP_Traffic_car_parent_C")) return K_CAR;
+        if (!strcmp(b, "BP_Traffic_Car_Component_C")) return K_DRIVE;
+        if (!strcmp(b, "BP_Traffic_obstacle_Component_C")) return K_OBSTACLE;
+        if (!strncmp(b, "BP_Traffic_path", 15)) return K_PATH;
+        if (!strcmp(b, "BP_SplineCrowd_C")) return K_CROWD;
+        if (!strcmp(b, "UDS_PlayerOcclusion_C")) return K_SKY;
+        if (!strcmp(b, "BPC_PlayerDistance_C") || !strcmp(b, "BPC_Wind_C") || !strcmp(b, "BPC_ScreenWidget_Base_C") ||
+            !strcmp(b, "BPC_InteractionKey_C") || !strcmp(b, "DynamicHealth_BPC_C")) return K_NEAR;
+        if (!strcmp(b, "SkeletalMeshComponent")) return K_MESH;
+        if (!strcmp(b, "WidgetComponent")) return K_WIDGET;
+        if (!strcmp(b, "BP_ExtendedProgressBar_C")) return K_BAR;
+        if (!strcmp(b, "Galvan_GameData_C")) return K_DATA;
+        if (!strcmp(b, "KismetSystemLibrary")) return K_TIMER;
+    }
+    return K_NONE;
+}
+/* every object that is one of those, and with "of": every component of these actors. A thousand at a time. */
+static int walk(thing_t *to, int cap, const uint64_t *of, int ofs)
+{
+    enum { N = 500 };
+    static struct { uint64_t o, x[2]; } item[N];
+    static struct { uint32_t flags, i; uint64_t cls, name, outer; } h[N];
+    static struct iovec r[N];
+    const uint32_t num = g32(UNLOCK_OBJECTS + 0x14);
+    int n = 0;
+    if (num < 1000 || num > 8000000) return 0;
+    for (size_t i = 0; i < sizeof g_cls / sizeof *g_cls; i++) g_cls[i].n = 0;
+    for (uint32_t i = 0; i < num;) {
+        uint32_t m = num - i < N ? num - i : N, c = 0;
+        if ((i & 0xFFFF) + m > 0x10000) m = 0x10000 - (i & 0xFFFF);
+        const uint64_t chunk = g64(g64(UNLOCK_OBJECTS) + 8 * (uint64_t)(i >> 16));
+        const int have = chunk && get(chunk + 24 * (uint64_t)(i & 0xFFFF), item, 24 * (size_t)m);
+        i += m;
+        if (!have) continue;
+        for (uint32_t j = 0; j < m; j++) if (item[j].o > 0x10000) { item[c].o = item[j].o; r[c].iov_base = (void *)(uintptr_t)(item[j].o + 8); r[c++].iov_len = sizeof *h; }
+        for (uint32_t at = 0; at < c;) {
+            struct iovec l = { h + at, sizeof *h * (size_t)(c - at) };
+            const long got = syscall(SYS_process_vm_readv, getpid(), &l, 1UL, r + at, (unsigned long)(c - at), 0UL);
+            const uint32_t good = got > 0 ? (uint32_t)((size_t)got / sizeof *h) : 0;
+            for (uint32_t j = at; j < at + good; j++) {
+                if (h[j].flags & 0x30) {                  /* a class's own copy, a template */
+                    if (h[j].flags & 0x10) { char b[128]; if (n < cap && !strcmp(NM(item[j].o + 0x18, b), "Default__KismetSystemLibrary")) to[n++] = (thing_t){ item[j].o, K_TIMER }; }
+                    continue;
+                }
+                uint32_t q = (uint32_t)(h[j].cls >> 4) * 2654435761u >> 18;
+                int tries = 0;
+                while (g_cls[q].cls && g_cls[q].cls != h[j].cls && tries++ < 200) q = (q + 1) & 16383;
+                if (g_cls[q].cls && g_cls[q].cls != h[j].cls) continue;
+                if (!g_cls[q].cls) { g_cls[q].kind = (uint8_t)kind_of(h[j].cls); g_cls[q].cls = h[j].cls; }
+                g_cls[q].n++;
+                if (of) { for (int k = 0; k < ofs; k++) if (h[j].outer == of[k] && n < cap) { to[n++] = (thing_t){ item[j].o, 0 }; break; } }
+                else if (g_cls[q].kind != K_NONE && n < cap) to[n++] = (thing_t){ item[j].o, g_cls[q].kind };
+            }
+            at += good;
+            if (at < c) at++;
+        }
+    }
+    return n;
+}
+static void tell_world(void)                              /* what there is most of */
+{
+    char b[128], line[2600];
+    int k = 0;
+    line[0] = 0;
+    static uint8_t told[16384];
+    memset(told, 0, sizeof told);
+    for (int t = 0; t < 60; t++) {
+        int m = -1;
+        for (int i = 0; i < 16384; i++) if (g_cls[i].n > 2 && !told[i] && (m < 0 || g_cls[i].n > g_cls[m].n)) m = i;
+        if (m < 0) break;
+        told[m] = 1;
+        NM(g_cls[m].cls + 0x18, b);
+        const size_t e = strlen(b);
+        if (!(e > 2 && !strcmp(b + e - 2, "_C")) && !strstr(b, "Component")) { t--; continue; }
+        if (k < (int)sizeof line - 150) k += snprintf(line + k, sizeof line - (size_t)k, " %s %d;", b, g_cls[m].n);
+    }
+    w64_log("[world] what there is most of:%s", line);
+}
+/* one call of a function that takes at most one number or yes/no */
+static int add_call(call_t *c, int n, int cap, uint64_t o, const char *name, const char *kind, const void *v, size_t size)
+{
+    const uint64_t fn = function(g64(o + 0x10), name), q = fn && kind ? parm(fn, NULL, kind, 0) : 0;
+    if (!fn || (kind && !q) || n >= cap) return n;
+    uint8_t *p = room_for(fn);
+    if (!p) return n;
+    if (q) memcpy(p + g32(q + 0x44), v, size);
+    c[n] = (call_t){ o, fn, p };
+    return n + 1;
+}
+/* Looping timers: when that object has one for that function, the same again, but once in a picture at most and not more often than
+ * "least". Many at once: two questions for each, then the new timers. A script sets some of them later than we look: 4 looks. (A
+ * function with parameters has none, 0.3.22's log: a car's "Drive" and "Set Distance on road".) */
+static const struct { int kind; const char *name; float least; } TIMERS[] = {
+    { K_PATH, "Sort objects order array event", 0.5f }, { K_SKY, "Runtime Tick", 0.3f }, { K_BAR, "Update Widget", 0.2f },
+    { K_NEAR, "Track", 0.25f }, { K_NEAR, "Calculate Alert Distance", 0.25f } };
+enum { TIMER_KINDS = sizeof TIMERS / sizeof *TIMERS, ASKED = 1500 };
+static float ret_float(uint64_t fn, const uint8_t *p)
+{
+    uint64_t q = g64(fn + 0x50);
+    float v = -1;
+    for (int i = 0; q && i < 12; i++, q = g64(q + 0x18)) if (g32(q + 0x38) & P_RET) memcpy(&v, p + g32(q + 0x44), 4);
+    return v;
+}
+static void calm_timers(uint64_t lib, const thing_t *t, int n)
+{
+    static uint16_t text[TIMER_KINDS][64];
+    static struct { uint64_t o; uint8_t k, looks; } seen[6000]; static int ns;
+    static struct { uint64_t o; int k; } ask[ASKED];
+    static call_t c[2 * ASKED];
+    const uint64_t lc = g64(lib + 0x10), el = function(lc, "K2_GetTimerElapsedTime"), re = function(lc, "K2_GetTimerRemainingTime"), st = function(lc, "K2_SetTimer");
+    if (!el || !re || !st) return;
+    int na = 0, nc = 0, set[TIMER_KINDS] = { 0 };
+    float was[TIMER_KINDS] = { 0 };
+    for (int i = 0; i < n && na < ASKED; i++) for (int k = 0; k < TIMER_KINDS && na < ASKED; k++) {
+        if (t[i].kind != TIMERS[k].kind) continue;
+        int j = 0;
+        while (j < ns && (seen[j].o != t[i].o || seen[j].k != k)) j++;
+        if (j == ns) { if (ns == 6000) continue; seen[ns].o = t[i].o; seen[ns].k = (uint8_t)k; seen[ns++].looks = function(g64(t[i].o + 0x10), TIMERS[k].name) ? 0 : 4; }
+        if (seen[j].looks >= 4) continue;
+        seen[j].looks++;
+        ask[na].o = t[i].o; ask[na++].k = k;
+    }
+    if (!na) return;
+    struct { const uint16_t *s; int32_t n, max; } str[TIMER_KINDS];
+    for (int k = 0; k < TIMER_KINDS; k++) {
+        const int l = (int)strlen(TIMERS[k].name);
+        for (int i = 0; i < l; i++) text[k][i] = (uint16_t)TIMERS[k].name[i];
+        str[k].s = text[k]; str[k].n = str[k].max = l + 1;
+    }
+    for (int i = 0; i < na; i++) for (int w = 0; w < 2; w++) {
+        const uint64_t fn = w ? re : el;
+        uint8_t *p = room_for(fn);
+        if (!p || !set_parm(fn, p, "Object", &ask[i].o, 8) || !set_parm(fn, p, "FunctionName", &str[ask[i].k], 16)) return;
+        c[nc++] = (call_t){ lib, fn, p };
+    }
+    if (!run_many(c, nc)) return;
+    nc = 0;
+    for (int i = 0; i < na; i++) {
+        const float a = ret_float(el, c[2 * i].parms), b = ret_float(re, c[2 * i + 1].parms), all = a + b;
+        const int k = ask[i].k;
+        free(c[2 * i].parms); free(c[2 * i + 1].parms);
+        if (!(a >= 0) || !(b >= 0) || all < 0.0005f || all >= TIMERS[k].least) continue;
+        const float none = 0; const uint8_t yes = 1;
+        uint8_t *p = room_for(st);
+        if (!p || !set_parm(st, p, "Object", &ask[i].o, 8) || !set_parm(st, p, "FunctionName", &str[k], 16) || !set_parm(st, p, "Time", &TIMERS[k].least, 4) ||
+            !set_parm(st, p, "bLooping", &yes, 1) || !set_parm(st, p, "bMaxOncePerFrame", &yes, 1)) continue;
+        set_parm(st, p, "InitialStartDelay", &none, 4);
+        c[nc++] = (call_t){ lib, st, p };                 /* (its place is one whose questions are read already) */
+        for (int j = 0; j < ns; j++) if (seen[j].o == ask[i].o && seen[j].k == k) seen[j].looks = 4;
+        set[k]++; was[k] = all;
+    }
+    if (nc && run_many(c, nc)) for (int i = 0; i < nc; i++) free(c[i].parms);
+    for (int k = 0; k < TIMER_KINDS; k++) if (set[k]) w64_log("[city] %s: %d timers, every %.0f ms -> %.0f", TIMERS[k].name, set[k], (double)was[k] * 1000, (double)TIMERS[k].least * 1000);
+}
+/* A character that is not in the picture: no animation but what a move of its needs (the engine's own choice "OnlyTickMontagesWhenNotRendered").
+ * The alien one was before stays there, hidden, and all of them went on: with each transformation the main thread had more to do
+ * (0.3.22's log: Four Arms, Gravattack, Way Big, Water Hazard and Nanomech, while playing as Wildvine). */
+/* (Not one that is itself invisible all the time: such a body moves the one that is seen, and must go on.) */
+static int flag(uint64_t o, const char *name)             /* a yes/no variable: -1 when there is none */
+{
+    const uint64_t v = variable(g64(o + 0x10), name);
+    uint8_t how[4] = { 0 }, b = 0;                        /* size of the field, byte in it, mask of the byte, mask of the field */
+    if (!v || !get(v + 0x70, how, 4) || !how[2] || !get(o + g32(v + 0x44) + how[1], &b, 1)) return -1;
+    return (b & how[2]) != 0;
+}
+static int only_when_seen(uint64_t o, int *drivers)
+{
+    if (flag(o, "bVisible") != 1 || flag(o, "bHiddenInGame") != 0) { ++*drivers; return 0; }
+    const uint64_t v = variable(g64(o + 0x10), "VisibilityBasedAnimTickOption");
+    uint8_t is = 0;
+    if (!v || !get(o + g32(v + 0x44), &is, 1) || is >= 3) return 0;
+    *(uint8_t *)(uintptr_t)(o + g32(v + 0x44)) = 3;
+    return 1;
+}
+static int is_in(uint64_t *l, int n, uint64_t o) { for (int i = 0; i < n; i++) if (l[i] == o) return 1; return 0; }
+static void city(int low)
+{
+    enum { CAP = 9000, CALLS = 6000, KNOWN = 24000 };
+    static thing_t t[CAP], part[CAP];
+    static call_t c[CALLS];
+    static uint64_t known[KNOWN], away[600];
+    static int nk, cars, worlds, sums[4], weak = -1;
+    if (weak < 0) { const char *w = getenv("W64_WEAK"); weak = w && *w == '1'; }       /* "Low-end phone": one car of 6, one person */
+    const int people = weak ? 1 : 3;
+    static const float half = 0.5f, quarter = 0.25f, tenth = 0.1f;
+    static const uint8_t yes = 1, no = 0;
+    uint64_t lib = 0;
+    int n = walk(t, CAP, NULL, 0), nc = 0, na = 0, seen = 0, fresh = 0;
+    for (int i = 0; i < n; i++) { if (t[i].kind == K_TIMER) lib = t[i].o; seen += t[i].kind == K_CAR || t[i].kind == K_CROWD; }
+    int still = 0, drivers = 0;
+    if (nk > KNOWN - 6000) nk = 0;
+    if (seen && worlds < 2 && (worlds == 0 || nk > 0)) { worlds++; tell_world(); }
+    for (int i = 0; i < n; i++) {
+        const uint64_t o = t[i].o;
+        if (t[i].kind == K_DATA) {
+            const uint64_t v = low ? variable(g64(o + 0x10), "MaxAICars") : 0;
+            if (v && g32(o + g32(v + 0x44)) == 15 && !is_in(known, nk, o)) { *(uint32_t *)(uintptr_t)(o + g32(v + 0x44)) = 5; w64_log("[city] at most 15 cars of the other kind -> 5"); }
+        }
+        if (t[i].kind == K_TIMER || is_in(known, nk, o) || nk >= KNOWN) continue;
+        known[nk++] = o;
+        fresh++;
+        switch (t[i].kind) {
+        case K_CAR: if (low && cars++ % (weak ? 6 : 3) && na < 600) { away[na++] = o; sums[0]++; } else sums[1]++; break;
+        case K_SKY: nc = add_call(c, nc, CALLS, o, "SetComponentTickInterval", "FloatProperty", &half, 4); break;
+        case K_NEAR: nc = add_call(c, nc, CALLS, o, "SetComponentTickInterval", "FloatProperty", &quarter, 4); break;
+        case K_MESH: still += only_when_seen(o, &drivers); break;
+        case K_WIDGET: if (low) nc = add_call(c, nc, CALLS, o, "SetComponentTickInterval", "FloatProperty", &tenth, 4); break;
+        case K_DRIVE: if (low) nc = add_call(c, nc, CALLS, o, "SetComponentTickInterval", "FloatProperty", &tenth, 4); break;
+        case K_OBSTACLE: nc = add_call(c, nc, CALLS, o, "SetComponentTickInterval", "FloatProperty", &quarter, 4); break;
+        case K_CROWD: {
+            const uint64_t k = g64(o + 0x10), all = variable(k, "TotalSpawns"), list = variable(k, "NPCList");
+            if (!low || !all || !list) break;
+            const uint64_t at = o + g32(list + 0x44), d = g64(at);
+            const int have = (int)g32(at + 8);
+            if ((int)g32(o + g32(all + 0x44)) > people) *(uint32_t *)(uintptr_t)(o + g32(all + 0x44)) = (uint32_t)people;
+            if (have <= people || have > 200 || !d) { if (!have) nk--; break; }       /* (none yet: again next time) */
+            for (int j = people; j < have && na < 600; j++) { const uint64_t p = g64(d + 8 * (uint64_t)j); if (p) { away[na++] = p; sums[2]++; } }
+            *(uint32_t *)(uintptr_t)(at + 8) = (uint32_t)people;
+            break; }
+        }
+    }
+    if (na) {
+        const int np = walk(part, CAP, away, na);
+        for (int i = 0; i < np; i++) {
+            nc = add_call(c, nc, CALLS, part[i].o, "SetSimulatePhysics", "BoolProperty", &no, 1);
+            nc = add_call(c, nc, CALLS, part[i].o, "SetComponentTickEnabled", "BoolProperty", &no, 1);
+        }
+        for (int i = 0; i < na; i++) {
+            nc = add_call(c, nc, CALLS, away[i], "SetActorTickEnabled", "BoolProperty", &no, 1);
+            nc = add_call(c, nc, CALLS, away[i], "SetActorEnableCollision", "BoolProperty", &no, 1);
+            nc = add_call(c, nc, CALLS, away[i], "SetActorHiddenInGame", "BoolProperty", &yes, 1);
+        }
+        sums[3] += np;
+    }
+    const int ok = nc ? run_many(c, nc) : 1;
+    for (int i = 0; i < nc && ok; i++) free(c[i].parms);
+    if (still || drivers) w64_log("[city] %d characters: animated only while they can be seen; %d invisible ones left as they are", still, drivers);
+    if (lib) calm_timers(lib, t, n);
+    if (fresh) w64_log("[city] %d new things; cars: %d parked, %d drive; people put away: %d; %d calls%s%s", fresh, sums[0], sums[1], sums[2], nc, ok ? "" : ", no answer", lib ? "" : ", no timers");
+}
+static void *menu_main(void *u)
+{
+    (void)u;
+    prctl(PR_SET_NAME, "IO-menu", 0, 0, 0);
+    static const uint8_t is[] = { 0x40, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x81, 0xEC, 0x00 };
+    if (!w64_user32_cursor_shown || memcmp((void *)(uintptr_t)RUN_FUNCTION, is, sizeof is)) return NULL;
+    sleep(20);
+    const char *pre = getenv("W64_GFX_PRESET");
+    const int low = pre && !strcmp(pre, "low");
+    const char *all = getenv("W64_CITY");
+    for (int open = 0, turn = 0;; usleep(200000)) {
+        if (!(all && *all == '0') && !w64_user32_cursor_shown() && turn++ % 50 == 0) city(low);
+        if (!w64_user32_cursor_shown()) { open = 0; continue; }
+        open++;
+        if (open == 1 || open == 3 || open == 6 || open == 12 || open % 75 == 0) find_pictures();
+    }
+    return NULL;
+}
+void w64_menu_start(void)
+{
+    const char *e = getenv("W64_MENU_SMALL");
+    pthread_t t;
+    if (e && *e == '0') return;
+    if (!pthread_create(&t, NULL, menu_main, NULL)) pthread_detach(t);
+}
+
+/* prof.c: "BP_Something_C.ReceiveTick" for a function and the object it runs in */
+const char *w64_script_name(uint64_t fn, uint64_t obj, char *b, size_t n);
+const char *w64_script_name(uint64_t fn, uint64_t obj, char *b, size_t n)
+{
+    char x[128], y[128];
+    snprintf(b, n, "%.60s.%.50s", NM(g64(obj + 0x10) + 0x18, x), NM(fn + 0x18, y));
+    return b;
+}

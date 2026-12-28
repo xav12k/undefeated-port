@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<!-- UNDEFEATED launcher, "Hero Signal": a night sky (or the game's own trailer pictures, from the player's files), the name at the top
+     left, six slanted hero cards along the bottom, settings in a drawer from the right. Same bridge (Android.*) as the GALVAN port. -->
+<style>
+@font-face{font-family:Anton;src:url(fonts/Anton-Regular.ttf)}
+@font-face{font-family:Fira;font-weight:500;src:url(fonts/FiraSans-Medium.ttf)}
+@font-face{font-family:Fira;font-weight:700;src:url(fonts/FiraSans-SemiBold.ttf)}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+html,body{width:100%;height:100%;background:#05070f;overflow:hidden;font-family:Fira,sans-serif;color:#fff}
+#stage{position:absolute;left:50%;top:50%;width:1088px;height:540px;transform-origin:0 0}
+.a{position:absolute}
+#sky{position:fixed;inset:0;background:radial-gradient(ellipse 70% 55% at 78% 92%,#c4162a66,transparent 70%),radial-gradient(ellipse 50% 40% at 18% 0,#ffb3241f,transparent 70%),linear-gradient(170deg,#0a1230,#05070f 70%)}
+.ph{position:fixed;inset:-24px;background:50% 50%/cover no-repeat;opacity:0;transition:opacity 1.6s ease}
+.ph.on{opacity:1;animation:drift 14s ease-in-out both}
+@keyframes drift{from{transform:scale(1.06) translateX(-10px)}to{transform:scale(1) translateX(10px)}}
+#shade{position:fixed;inset:0;background:linear-gradient(180deg,#05070fb0 0,transparent 30%,transparent 48%,#05070fe8 86%),linear-gradient(90deg,#05070fcc,transparent 46%)}
+#lines{position:fixed;inset:0;background:repeating-linear-gradient(112deg,transparent 0 46px,#ffffff06 46px 48px);pointer-events:none}
+#title{left:40px;top:30px}
+#title b{display:block;font:400 70px/1 Anton;letter-spacing:6px;color:#fff;text-shadow:4px 4px 0 #c4162a,0 0 26px #0008}
+#title i{display:block;margin-top:10px;font:700 13px Fira;font-style:normal;letter-spacing:6px;color:#ffcf4a}
+#title s{display:block;width:190px;height:4px;margin-top:10px;text-decoration:none;background:linear-gradient(90deg,#ffcf4a,#c4162a 60%,transparent)}
+#files{right:40px;top:34px;height:36px;padding:0 16px 0 12px;display:flex;align-items:center;gap:10px;font:700 13px Fira;letter-spacing:2px;background:#05070fb8;border-left:4px solid #c4162a}
+#files.ok{border-color:#ffcf4a}#files u{width:10px;height:10px;border-radius:50%;background:#c4162a;box-shadow:0 0 10px #c4162a}
+#files.ok u{background:#ffcf4a;box-shadow:0 0 10px #ffcf4a}
+#lang{right:40px;top:80px;height:30px;padding:0 12px;display:flex;align-items:center;gap:8px;font:700 12px Fira;color:#cfd6ff;background:#05070f99}
+#lang svg{width:15px;height:15px;stroke:#cfd6ff;fill:none;stroke-width:1.6}
+#dock{left:40px;right:40px;bottom:58px;height:118px;display:flex;gap:14px;align-items:flex-end}
+.card{flex:1;height:92px;position:relative;transform:skewX(-12deg);background:linear-gradient(180deg,#141c3df2,#0a0f24f2);border:1px solid #ffffff1f;transition:height .18s,background .18s}
+.card>div{transform:skewX(12deg);position:absolute;inset:0;padding:12px 16px;display:flex;flex-direction:column;justify-content:space-between}
+.card em{font:700 12px Fira;font-style:normal;letter-spacing:3px;color:#7f8ab8}
+.card b{font:400 25px/1 Anton;letter-spacing:2px;white-space:nowrap}
+.card::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:4px;background:#c4162a;transform:scaleX(0);transition:transform .2s}
+.card.sel{height:118px;background:linear-gradient(180deg,#ffd75a,#ffab1f);border-color:#fff4}.card.sel b{color:#1a0b02}.card.sel em{color:#7a1410}
+.card.sel::after{transform:scaleX(1)}
+#sub{left:40px;right:40px;bottom:186px;font:700 14px Fira;letter-spacing:4px;color:#ffcf4a;text-shadow:0 1px 6px #000}
+#msg{left:40px;right:40px;bottom:30px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:700 13px Fira;letter-spacing:1px;text-shadow:0 1px 6px #000;min-height:18px}
+#prog{left:360px;right:360px;bottom:212px;height:8px;background:#000a;overflow:hidden;display:none}
+#prog div{height:100%;width:0;background:linear-gradient(90deg,#c4162a,#ffcf4a)}
+#cancel{left:484px;width:120px;text-align:center;bottom:226px;display:none;padding:7px 0;font:700 13px Fira;letter-spacing:2px;color:#05070f;background:#ffcf4a}
+#ft{left:40px;right:40px;bottom:8px;display:flex;justify-content:space-between;font:700 11px Fira;letter-spacing:3px;color:#aab3dd;text-shadow:0 1px 5px #000}
+#panelwrap{inset:-300px;background:#05070f99;display:none;z-index:5}
+#panel{position:absolute;right:300px;top:300px;width:460px;height:540px;background:linear-gradient(180deg,#0f1736fa,#070b1cfa);border-left:5px solid #ffcf4a;padding:30px 28px;animation:slide .22s ease-out both;overflow:hidden}
+@keyframes slide{from{transform:translateX(60px);opacity:0}}
+#panel h2{font:400 32px Anton;letter-spacing:4px;margin:0 0 4px}
+#panel h2::after{content:"";display:block;width:70px;height:4px;margin-top:8px;background:#c4162a}
+#rows{margin-top:18px}
+.row{height:48px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;margin-bottom:6px;font:700 13px Fira;letter-spacing:2px;background:#ffffff0d;border-left:3px solid transparent}
+.row em{font-style:normal;color:#ffcf4a;letter-spacing:1px}
+.row.sel{background:#ffcf4a;color:#140802;border-left-color:#c4162a}.row.sel em{color:#7a1410}
+#panel.two{width:760px}#panel.two #rows{display:grid;grid-template-columns:1fr 1fr;column-gap:10px}#panel.two .row{height:44px}
+#hint{position:absolute;left:28px;bottom:18px;font:500 11px Fira;letter-spacing:3px;color:#8a93c0}
+.joined *{letter-spacing:0!important}
+.joined .card b,.joined #panel h2,.joined #card h3,.joined #stub i,.joined #updbtn div{font-family:sans-serif;font-weight:800}.joined .card b{font-size:22px}
+.rtl #panel,.rtl #card,.rtl #stub,.rtl #msg,.rtl .card b,.rtl #sub,.rtl #ft span{direction:rtl}
+.rtl #news p{padding:4px 20px 4px 0}.rtl #news p::before{left:auto;right:3px}
+#upd{inset:-300px;display:none;align-items:center;justify-content:center;z-index:9;background:#05070fd8}
+#tk{width:820px;height:392px;display:flex;animation:pop .22s ease-out both;box-shadow:10px 10px 0 #c4162a}
+@keyframes pop{from{transform:scale(.94);opacity:0}}
+#stub{width:230px;background:linear-gradient(170deg,#ffd75a,#ffab1f);color:#1a0b02;padding:36px 24px 28px;display:flex;flex-direction:column;justify-content:space-between}
+#stub small{font:700 13px Fira;letter-spacing:3px}#stub b{font:400 54px/1 Anton}#stub i{font:400 22px/1.1 Anton;font-style:normal;letter-spacing:1px}
+#stub b.long{font-size:34px;overflow-wrap:anywhere}
+#card{flex:1;background:linear-gradient(170deg,#121b40,#070b1c);padding:26px 30px;display:flex;flex-direction:column;min-width:0}
+#card h3{font:400 28px Anton;letter-spacing:3px;margin-bottom:10px}
+#news{flex:1;overflow-y:auto;font:500 15px/1.5 Fira;color:#dfe4ff;padding-right:8px}
+#news p{padding:4px 0 4px 20px;position:relative;overflow-wrap:anywhere}#news p::before{content:"";position:absolute;left:3px;top:13px;width:8px;height:3px;background:#c4162a}
+#news h4{font:400 18px Anton;letter-spacing:1px;margin:8px 0 2px;color:#ffcf4a}
+#updbar{height:20px;margin:10px 0 0;background:#000a;position:relative;overflow:hidden;visibility:hidden}
+#updbar div{height:100%;width:0;background:#c4162a}#updbar span{position:absolute;inset:0;text-align:center;font:700 12px/20px Fira}
+#updbar.run div{width:30%;animation:run 1.3s linear infinite}@keyframes run{from{transform:translateX(-110%)}to{transform:translateX(350%)}}
+#updbtn{display:flex;gap:12px;margin-top:12px}
+#updbtn div{flex:1;height:48px;text-align:center;font:400 20px/48px Anton;letter-spacing:2px;background:#ffffff12;transform:skewX(-12deg)}
+#updbtn div.sel{background:#ffcf4a;color:#1a0b02}
+</style></head><body>
+<div id="sky"></div><div class="ph" id="ph0"></div><div class="ph" id="ph1"></div><div id="shade"></div><div id="lines"></div>
+<div id="stage">
+<div id="title" class="a"><b>UNDEFEATED</b><i>ANDROID PORT · V<span id="ver"></span></i><s></s></div>
+<div id="files" class="a"><u></u><span id="stat"></span></div>
+<div id="lang" class="a"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8.5"/><ellipse cx="10" cy="10" rx="3.8" ry="8.5"/><path d="M1.5 10h17M3 5.6h14M3 14.4h14"/></svg><span></span></div>
+<div id="sub" class="a"></div>
+<div id="prog" class="a"><div></div></div><div id="cancel" class="a" data-t>CANCEL</div>
+<div id="dock" class="a"></div>
+<div id="msg" class="a"></div>
+<div id="ft" class="a"><span data-t>ANDROID PORT MADE BY SHADOW XAVIER</span><span>VOLVISIONMODS.COM</span><span data-t>Ⓐ SELECT · Ⓑ BACK</span></div>
+<div id="panelwrap" class="a"><div id="panel"><h2 id="ph"></h2><div id="rows"></div><div id="hint" data-t>TAP A ROW · Ⓑ CLOSE</div></div></div>
+<div id="upd" class="a"><div id="tk"><div id="stub"><small id="us">NEW VERSION</small><div><b id="uv"></b></div><i id="uz"></i></div>
+<div id="card"><h3 id="ch">WHAT'S NEW</h3><div id="news"></div><div id="updbar"><div></div><span></span></div><div id="updbtn"></div></div></div></div>
+</div>
+<script>
+var W={},LANGS=[["auto","Same as phone"],["en","English"],["hi","हिन्दी"],["es","Español (España)"],["es-419","Español (Latinoamérica)"],["pt","Português (Brasil)"],["tr","Türkçe"],["ru","Русский"],["ta","தமிழ்"],["pa","ਪੰਜਾਬੀ"],["ar","العربية"],["fa","فارسی"],["id","Indonesia"],["fil","Filipino"]];
+try{W=JSON.parse(Android.words())}catch(e){}
+function t(s){return W[s]||(/^\d+ (→ \d+|MB|FPS)$/.test(s)?'\u2066'+s+'\u2069':s)}
+document.querySelectorAll('[data-t]').forEach(function(e){e.textContent=t(e.textContent)});
+var S={weak:"Off",memory:"",lang:"auto",speak:"en",meter:"Off",fg:"Off",found:false,res:"",preset:"",fps:"",touch:"",driver:"",ver:"",cache:"",path:""};
+var MENU=[["PLAY","Start the game"],["GAME FILES","Auto detect"],["GRAPHICS","Resolution · FPS"],["CONTROLS","Touch · Gamepad"],["LOGS","Share log"],["UPDATES","Check · What's new"]];
+var sel=0,panel=null,prow=0,busy=false;
+function $(i){return document.getElementById(i)}
+var dock=$('dock');
+MENU.forEach(function(m,i){var d=document.createElement('div');d.className='card';d.innerHTML='<div><em>0'+(i+1)+'</em><b>'+t(m[0])+'</b></div>';
+ d.addEventListener('click',function(){if(panel)return;sel=i;render();act(i)});dock.appendChild(d)});
+function render(){var c=dock.children;for(var i=0;i<c.length;i++)c[i].classList.toggle('sel',i==sel);
+ var L=S.speak||'en';document.documentElement.lang=L;document.body.className=L=='ar'||L=='fa'?'joined rtl':L=='hi'||L=='ta'||L=='pa'||L=='ru'?'joined':'';
+ $('lang').lastChild.textContent=LANGS.filter(function(x){return x[0]==L})[0][1];
+ $('sub').textContent=t(MENU[sel][1]).toLocaleUpperCase(L);
+ $('files').className='a'+(S.found?' ok':'');$('stat').textContent=t('GAME FILES')+' · '+t(S.found?'FOUND ✓':'NOT FOUND');
+ $('ver').textContent=S.ver||'';if(panel)drawPanel()}
+function setState(o){for(var k in o)S[k]=o[k];render()}
+function onStatus(s){$('msg').textContent=s}
+function onBusy(b){busy=b;$('prog').style.display=b?'block':'none';$('cancel').style.display=b?'block':'none'}
+function onProgress(p){$('prog').firstChild.style.width=(p/10)+'%'}
+$('cancel').addEventListener('click',function(){Android.cancelImport()});
+/* the game's own trailer pictures, once the files are found: one fades into the next */
+var F=[],fi=0,fl=0,ft=null;
+function onFrames(a){F=a||[];if(!F.length)return;if(ft)clearInterval(ft);show();if(F.length>1)ft=setInterval(show,7000)}
+function show(){var e=$('ph'+fl),o=$('ph'+(1-fl));e.style.backgroundImage='url("'+F[fi%F.length]+'")';e.classList.remove('on');void e.offsetWidth;e.classList.add('on');o.classList.remove('on');fi++;fl=1-fl}
+var PANELS={
+ files:{t:"ADD GAME FILES",rows:function(){return[["Find game files","Auto detect",function(){closeP();Android.findGame()}],["Choose game folder","",function(){Android.chooseFolder();closeP()}],["Import game pack (.zip)","",function(){Android.importPack();closeP()}],["Game data",S.found?"FOUND ✓":"NOT FOUND",null]]}},
+ gfx:{t:"GRAPHICS",rows:function(){return[["Low-end phone",S.weak,function(){cyc('weak')}],["Resolution",S.res,function(){cyc('res')}],["Quality preset",S.preset,function(){cyc('preset')}],["Frame rate",S.fps,function(){cyc('fps')}],["Frame generation",S.fg,function(){cyc('fg')}],["FPS meter",S.meter,function(){cyc('meter')}],["Vulkan driver",S.driver,function(){cyc('driver')}],["Import custom driver","",function(){Android.importDriver();closeP()}]]}},
+ ctl:{t:"CONTROLS",rows:function(){return[["Touch controls",S.touch,function(){cyc('touch')}],["Language",LANGS.filter(function(x){return x[0]==S.lang})[0][1],function(){openP('lang')}]]}},
+ lang:{t:"Language",rows:function(){return LANGS.map(function(l){return[l[1],l[0]==S.lang?"✓":"",function(){closeP();Android.language(l[0])}]})}},
+ logs:{t:"LOGS",rows:function(){return[["Copy log","",function(){Android.copyLog();closeP()}],["Export log to file","",function(){Android.exportLog();closeP()}],["Clear shader cache",S.cache,function(){Android.clearCache()}]]}},
+ upd:{t:"UPDATES",rows:function(){return[["Check for updates","V"+S.ver,function(){onStatus(t("Looking for updates…"));Android.checkUpdate();closeP()}],["Website","VOLVISIONMODS.COM",function(){Android.openUrl("https://volvisionmods.com")}]]}}
+};
+function cyc(k){try{setState(JSON.parse(Android.cycle(k)))}catch(e){}}
+function openP(k){panel=PANELS[k];prow=0;$('panelwrap').style.display='block';drawPanel()}
+function closeP(){panel=null;$('panelwrap').style.display='none'}
+function drawPanel(){$('panel').className=panel==PANELS.lang?'two':'';$('ph').textContent=t(panel.t).toLocaleUpperCase(S.speak||'en');var r=panel.rows(),h='';
+ r.forEach(function(x,i){h+='<div class="row'+(i==prow?' sel':'')+'" data-i="'+i+'"><span>'+t(x[0]).toLocaleUpperCase(S.speak||'en')+'</span><em>'+String(x[1]).split(' · ').map(t).join(' · ').toLocaleUpperCase(S.speak||'en')+'</em></div>'});
+ $('rows').innerHTML=h;var rs=$('rows').children;
+ for(var i=0;i<rs.length;i++)(function(i){rs[i].addEventListener('click',function(){prow=i;var f=panel.rows()[i][2];if(f)f();if(panel)drawPanel()})})(i)}
+$('panelwrap').addEventListener('click',function(e){if(e.target==this)closeP()});
+function act(i){
+ if(i==0){if(S.found&&!busy)Android.play();else if(S.found)onStatus(t("Please wait…"));else if(!busy)Android.findGame()}
+ else if(i==1)openP('files');else if(i==2)openP('gfx');else if(i==3)openP('ctl');else if(i==4)openP('logs');else if(i==5)openP('upd')}
+$('lang').addEventListener('click',function(){if(!panel&&!U)openP('lang')});
+var U=null;
+function md(s0){var h='';String(s0).split(/\r?\n/).forEach(function(l){l=l.trim();if(!l)return;
+ var s=l.replace(/^#+\s*|^[-*•]\s+/,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/`/g,'');
+ h+=/^#/.test(l)?'<h4>'+s+'</h4>':'<p>'+s+'</p>'});return h}
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;')}
+var later=null;
+function onCard(o){if(U&&U.mode!='card')later=U;closeP();U=o;o.sel=0;o.busy=o.wait;$('ch').textContent=o.title;
+ $('us').textContent=o.small;$('uv').textContent=o.big;$('uv').className=o.big.length>8?'long':'';$('uz').textContent=o.foot;
+ $('news').innerHTML=o.lines.map(function(l){return'<p>'+esc(l)+'</p>'}).join('');$('news').scrollTop=0;
+ var b=$('updbar');b.style.visibility=o.wait?'visible':'hidden';b.className=o.wait?'run':'';b.children[1].textContent='';b.firstChild.style.width='';onStatus('');$('upd').style.display='flex';drawU()}
+function onLooking(n){if(U&&U.wait)$('updbar').children[1].textContent=t('Folders')+': '+n}
+function onUpdate(o){if(U&&U.mode=='card'){later=o;return}$('ch').textContent=t("WHAT'S NEW");$('uv').className='';$('updbar').className='';U=o;o.sel=0;o.busy=false;var a=o.mode=='available';
+ $('us').textContent=t(a?'NEW VERSION':'NOW ON YOUR PHONE');$('uv').textContent=o.version;$('uz').textContent=a?t((o.size/1048576).toFixed(0)+' MB'):t('ENJOY!');
+ $('news').innerHTML=md(o.notes);$('news').scrollTop=0;$('updbar').style.visibility='hidden';onStatus('');$('upd').style.display='flex';drawU()}
+function ubtns(){return U.busy?[]:U.mode=='card'?U.buttons.map(function(b){return[b[0],function(){closeU(!!b[1]);if(b[1])Android.card(b[1])}]}):U.mode=='available'?[['UPDATE NOW',function(){U.busy=true;drawU();Android.updateNow()}],['LATER',function(){Android.updateLater();closeU()}]]:[['OK',function(){closeU()}]]}
+function drawU(){var b=$('updbtn');b.innerHTML='';ubtns().forEach(function(x,i){var d=document.createElement('div');d.textContent=t(x[0]);if(i==U.sel)d.className='sel';d.addEventListener('click',x[1]);b.appendChild(d)})}
+function closeU(more){U=null;$('upd').style.display='none';if(later&&!more){var o=later;later=null;onUpdate(o)}}
+function onUpdateProgress(p,s){if(!U){onStatus(s);return}
+ $('updbar').style.visibility='visible';$('updbar').children[1].textContent=s;if(p>=0)$('updbar').firstChild.style.width=p+'%';
+ if(p<0){$('updbar').firstChild.style.width=0;U.busy=false;drawU()}}
+function nav(k){
+ if(U){if(U.busy)return;var ub=ubtns();if(k=='left'||k=='right')U.sel=(U.sel+1)%ub.length;else if(k=='up'||k=='down')$('news').scrollTop+=k=='up'?-60:60;
+  else if(k=='enter'){ub[U.sel][1]();return}else if(k=='back'){ub[ub.length-1][1]();return}drawU();return}
+ if(panel){var n=panel.rows().length;
+  if(k=='up')prow=(prow+n-1)%n;else if(k=='down')prow=(prow+1)%n;else if(k=='back'){closeP();return}
+  else if(k=='enter'||k=='right'||k=='left'){var f=panel.rows()[prow][2];if(f)f()}
+  if(panel)drawPanel();return}
+ if(k=='left')sel=(sel+5)%6;else if(k=='right')sel=(sel+1)%6;else if(k=='enter')act(sel);else if(k=='back'){Android.quit();return}
+ render()}
+function onBack(){if(U){if(!U.busy){var ub=ubtns();ub[ub.length-1][1]()}return false}if(panel){closeP();return false}return true}
+document.addEventListener('keydown',function(e){var m={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down',Enter:'enter',Escape:'back'}[e.key];if(m){nav(m);e.preventDefault()}});
+(function(){var st=$('stage');window.refit=function(){var s=Math.min(innerWidth/1088,innerHeight/540);
+ st.style.left=((innerWidth-1088*s)/2)+'px';st.style.top=((innerHeight-540*s)/2)+'px';st.style.transform='scale('+s+')'}})();
+addEventListener('resize',refit);refit();
+try{setState(JSON.parse(Android.getState()));Android.ready()}catch(e){render()}
+</script></body></html>
