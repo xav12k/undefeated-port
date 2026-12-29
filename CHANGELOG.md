@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.1.8
+
+- Touch buttons COMIC, the first style: comic-book hexagons, deep navy with a thick red edge and a dark red shadow, white line
+  pictures. Each button does what it does in the game: MELEE (X, the big one), JUMP / FLY (A), RANGED (Y), HELP (B), SPEED (LB),
+  FLY UP (RT), FLY DOWN (LT), LOCK ON (RB), CAMERA (R3), HERO RANK and SLOW-MO (D-pad up and down). Places start fresh once.
+- New launcher, "Skyline": Shadow Xavier's picture of the hero over the city by day, the name at the top right under a red beam,
+  the six menu rows down the right side in frosted glass (red when chosen), settings and updates on light cards. The game's trailer
+  pictures are no longer read.
+- New app icon from the game's cover picture.
+
 ## v0.1.7
 
 - New touch buttons, HERO, the first style now: round ice-blue glass with a white edge and a soft electric glow, white line pictures

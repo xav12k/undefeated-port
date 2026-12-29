@@ -40,7 +40,7 @@ public class PadView extends View {
     private static String bindName(int b) { for (int i = 0; i < BINDS.length; i++) if (BINDS[i] == b) return BIND_NAMES[i]; return "?"; }
 
     private static final int USE = 0, MINUS = 1, STAR = 2, MENU = 3, LOCK = 4, JUMP = 5, ATTACK = 6, ABILITY = 7, TRANSFORM = 8, DODGE = 9, RUN = 10, PADKEY = 11, ABILITY2 = 12, KEYS = 13, EDIT = 14, CODES = 15, ULTIMATE = 16, GAME = 17, ABILITY3 = 18, ABILITY4 = 19, POWERS = 20,
-        PUNCH = 21, GRAB = 22, BEAM = 23, DASH = 24, LBTN = 25, RBTN = 26;
+        PUNCH = 21, GRAB = 22, BEAM = 23, DASH = 24, LBTN = 25, RBTN = 26, RANGED = 27, FLYUP = 28, FLYDOWN = 29, CAMERA = 30, RANK = 31, SLOW = 32;
     private static final class Btn {
         final String label; final int icon, bind0; final float px, py, pr;      // place in the 1088 x 540 design
         int bind; float cx, cy, r; Shader glass; Path gloss;              // round ones
@@ -50,13 +50,15 @@ public class PadView extends View {
     private static boolean bolt(int icon) { return icon == ABILITY2 || icon == ABILITY3 || icon == ABILITY4; }
     private static Btn key(String l, int bind) { return new Btn(l, PADKEY, bind, 0, 0, 0); }
 
-    /* UNDEFEATED's own buttons (HERO): the hero's moves around one big punch, bottom right; what each one presses can be changed */
+    /* UNDEFEATED's own buttons, each doing what it does in the game: one big MELEE bottom right, the moves around it, hero rank and
+     * slow motion on the left. Move with the left half of the screen, look with the right half. What each one presses can be changed. */
     private final Btn[] round = {
         new Btn("", MINUS, BACK, 470, 40, 21), new Btn("", STAR, 0, 544, 40, 24), new Btn("", MENU, START, 618, 40, 21),
         new Btn("", KEYS, 0, 686, 40, 21), new Btn("", EDIT, 0, 754, 40, 21),
-        new Btn("PUNCH", PUNCH, X, 968, 431, 60), new Btn("JUMP", JUMP, A, 844, 380, 35), new Btn("DASH", DASH, B, 844, 478, 35),
-        new Btn("GRAB", GRAB, Y, 922, 312, 35), new Btn("POWER", BEAM, RT, 1028, 312, 35), new Btn("AIM", LOCK, LT, 1030, 206, 30),
-        new Btn("RB", RBTN, RB, 936, 206, 25), new Btn("LB", LBTN, LB, 66, 206, 25),
+        new Btn("MELEE", PUNCH, X, 975, 445, 60), new Btn("JUMP / FLY", JUMP, A, 1040, 330, 34), new Btn("RANGED", RANGED, Y, 865, 455, 36),
+        new Btn("HELP", GRAB, B, 900, 350, 30), new Btn("SPEED", DASH, LB, 780, 480, 28), new Btn("FLY UP", FLYUP, RT, 1040, 200, 28),
+        new Btn("FLY DOWN", FLYDOWN, LT, 960, 250, 28), new Btn("LOCK ON", LOCK, RB, 880, 180, 24), new Btn("CAMERA", CAMERA, RS, 700, 500, 22),
+        new Btn("HERO RANK", RANK, DPAD_UP, 60, 150, 24), new Btn("SLOW-MO", SLOW, DPAD_DOWN, 60, 214, 24),
     };
     private final Btn[] pad = {
         key("A", A), key("B", B), key("X", X), key("Y", Y), key("LB", LB), key("RB", RB), key("LT", LT), key("RT", RT),
@@ -197,8 +199,8 @@ public class PadView extends View {
         if ("on".equals(touchMode)) shown = true;
         else if ("off".equals(touchMode)) shown = false;
         else shown = !hasHardwareGamepad();
-        look = PadLook.ALL[0];                                   // (UNDEFEATED: HERO first)
-        String chosen = prefs.getString("pad_look3", "");
+        look = PadLook.ALL[0];                                   // (UNDEFEATED: COMIC first)
+        String chosen = prefs.getString("pad_look4", "");
         for (PadLook l : PadLook.ALL) if (l.name.equals(chosen)) look = l;
         full = isPad();
         grid = prefs.getBoolean("pad_grid", false);
@@ -443,6 +445,29 @@ public class PadView extends View {
             dot(cv, -0.24f, -0.2f, 0.08f);
             bone(cv, 0.12f, 0.08f, -0.2f, 1.02f, -0.62f); bone(cv, 0.12f, 0.08f, -0.2f, 1.06f, -0.2f); bone(cv, 0.12f, 0.08f, -0.2f, 1.02f, 0.22f);
             break;
+        case RANGED:                                             // a blast of air from a fist: the fist from the side, three waves ahead
+            stroke.setStrokeCap(Paint.Cap.ROUND); stroke.setStrokeJoin(Paint.Join.ROUND);
+            stroke.setStrokeWidth(0.1f * is);
+            cv.drawRoundRect(ix - 0.98f * is, iy - 0.36f * is, ix - 0.36f * is, iy + 0.36f * is, 0.16f * is, 0.16f * is, stroke);
+            bone(cv, 0.1f, -0.36f, -0.12f, -0.6f, -0.12f);
+            arc(cv, -0.2f, 0f, 0.5f, 0.11f, -50, 100); arc(cv, -0.2f, 0f, 0.8f, 0.11f, -45, 90); arc(cv, -0.2f, 0f, 1.1f, 0.11f, -38, 76);
+            break;
+        case FLYUP: iy = cy; bone(cv, 0.14f, -0.62f, 0f, 0f, -0.6f, 0.62f, 0f); bone(cv, 0.14f, -0.62f, 0.56f, 0f, -0.04f, 0.62f, 0.56f); break;
+        case FLYDOWN: iy = cy; bone(cv, 0.14f, -0.62f, 0f, 0f, 0.6f, 0.62f, 0f); bone(cv, 0.14f, -0.62f, -0.56f, 0f, 0.04f, 0.62f, -0.56f); break;
+        case CAMERA:                                             // the camera turned back: a round arrow
+            iy = cy; arc(cv, 0f, 0f, 0.7f, 0.13f, -40, 290); bone(cv, 0.13f, 0.36f, -0.86f, 0.6f, -0.5f, 0.2f, -0.38f);
+            break;
+        case RANK: {                                             // hero points: a shield with a star
+            iy = cy; bone(cv, 0.1f, 0f, -0.9f, 0.72f, -0.62f, 0.66f, 0.12f, 0f, 0.9f, -0.66f, 0.12f, -0.72f, -0.62f, 0f, -0.9f);
+            float[] q = new float[20];
+            for (int i = 0; i < 10; i++) { double t = -Math.PI / 2 + i * Math.PI / 5; float m = i % 2 == 0 ? 0.4f : 0.17f; q[2 * i] = m * (float) Math.cos(t); q[2 * i + 1] = m * (float) Math.sin(t) + 0.02f; }
+            fillPoly(cv, q);
+            break;
+        }
+        case SLOW:                                               // slow motion: an hourglass
+            iy = cy; bone(cv, 0.11f, -0.56f, -0.86f, 0.56f, -0.86f); bone(cv, 0.11f, -0.56f, 0.86f, 0.56f, 0.86f);
+            bone(cv, 0.11f, -0.46f, -0.86f, -0.46f, -0.6f, 0.46f, 0.6f, 0.46f, 0.86f); bone(cv, 0.11f, 0.46f, -0.86f, 0.46f, -0.6f, -0.46f, 0.6f, -0.46f, 0.86f);
+            break;
         case ATTACK:                                             // three cuts of a claw
             blade(cv, 0.2f, -1.06f, 0f, -0.1f, -0.92f, 0.66f, 0.15f);
             blade(cv, 0.68f, -0.98f, 0.42f, 0.16f, -0.5f, 1.02f, 0.2f);
@@ -573,6 +598,13 @@ public class PadView extends View {
         box(tmp, cx, cy, r, r); cv.drawArc(tmp, from, len, false, stroke);
     }
 
+    private static Path hexagon(float cx, float cy, float r) {
+        Path p = new Path();
+        for (int i = 0; i < 6; i++) { double t = Math.toRadians(30 + 60 * i); float px = cx + r * (float) Math.cos(t), py = cy + r * (float) Math.sin(t); if (i == 0) p.moveTo(px, py); else p.lineTo(px, py); }
+        p.close();
+        return p;
+    }
+
     /** the button without its picture */
     private void face(Canvas cv, Btn b, boolean down) {
         if (isPad()) { whole.disc(cv, b.cx, b.cy, b.r, down); return; }
@@ -580,6 +612,15 @@ public class PadView extends View {
         boolean small = b.label.isEmpty();
         PadLook l = look;
         if (l.kind == PadLook.CLEAR) { if (down) { fill.setColor(0x50FFFFFF); cv.drawCircle(x, y, r, fill); } return; }
+        if (l.kind == PadLook.COMIC) {                           // a hexagon with a dark red shadow below and right, a thick red edge
+            final float o = r * 0.09f;
+            fill.setShader(null);
+            fill.setColor(down ? 0xE6FF2B3C : 0xC8961020); cv.drawPath(hexagon(x + o, y + o, r), fill);
+            fill.setColor(down ? 0xF0FF4D5C : 0xC8121A40); cv.drawPath(hexagon(x, y, r), fill);
+            stroke.setColor(down ? 0xFFFFFFFF : 0xFFFF2B3C); stroke.setAlpha(255); stroke.setStrokeWidth(Math.max(2f, r * 0.08f)); cv.drawPath(hexagon(x, y, r), stroke);
+            if (!small) { stroke.setColor(0xFFFF2B3C); stroke.setAlpha(90); stroke.setStrokeWidth(Math.max(1f, r * 0.025f)); cv.drawPath(hexagon(x, y, r * 0.8f), stroke); stroke.setAlpha(255); }
+            return;
+        }
         fill.setColor(0xFFFFFFFF); fill.setShader(b.glass);
         cv.drawCircle(x, y, r * 0.96f, fill);
         fill.setShader(null);
@@ -688,7 +729,7 @@ public class PadView extends View {
             cv.drawRoundRect(r.left, r.top, r.right, r.bottom, u * 0.2f, u * 0.2f, stroke);
             for (int j = 0; j < 4; j++) {
                 if (isPad()) { float q = Math.min(u * 0.47f, r.width() / 9.4f); whole.button(cv, 3 - j, r.centerX() + (j - 1.5f) * r.width() * 0.235f, r.top + u, q, q, false); continue; }
-                Btn t = new Btn(" ", new int[] { PUNCH, JUMP, DASH, BEAM }[j], A, 0, 0, 0);
+                Btn t = new Btn(" ", new int[] { PUNCH, JUMP, RANGED, DASH }[j], A, 0, 0, 0);
                 t.r = Math.min(u * 0.47f, r.width() / 9.4f); t.cx = r.centerX() + (j - 1.5f) * r.width() * 0.235f; t.cy = r.top + u * 1f;
                 dress(t); face(cv, t, false);
                 if (look.kind == PadLook.PLASMA) emblem(cv, t.icon, t.cx, t.cy, t.r, false);
@@ -801,7 +842,7 @@ public class PadView extends View {
             } else if (styles) {
                 for (int i = 0; i < PadLook.ALL.length; i++) {
                     styleBox(i, tmp);
-                    if (tmp.contains(x, y)) { look = PadLook.ALL[i]; full = isPad(); prefs.edit().putString("pad_look3", look.name).apply(); again(); }
+                    if (tmp.contains(x, y)) { look = PadLook.ALL[i]; full = isPad(); prefs.edit().putString("pad_look4", look.name).apply(); again(); }
                 }
                 chipBox(5, tmp);
                 if (tmp.contains(x, y)) styles = false;
@@ -817,7 +858,7 @@ public class PadView extends View {
                 else if (c == 0) {
                     SharedPreferences.Editor ed = prefs.edit();
                     for (Btn b : round) { ed.remove("pad_bind_" + b.icon); ed.remove("pad_x_" + b.icon); ed.remove("pad_y_" + b.icon); ed.remove("pad_r_" + b.icon); }
-                    ed.remove("pad_size"); ed.remove("pad_seen"); ed.remove("pad_look3");
+                    ed.remove("pad_size"); ed.remove("pad_seen"); ed.remove("pad_look4");
                     for (int i = 0; i < PadWhole.COUNT; i++) { ed.remove("glass_x_" + i); ed.remove("glass_y_" + i); ed.remove("glass_r_" + i); }
                     ed.commit();
                     size = seen = 100; look = PadLook.ALL[0]; full = false;

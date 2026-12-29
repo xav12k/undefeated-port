@@ -237,7 +237,6 @@ public class Launcher extends Activity {
             if (!at.contains("/Android/")) e.putString(PREF_FOUND, at);
             e.apply();
             refresh();
-            frames();
             card(Words.t("AUTO DETECTED ✓"), Words.t("FILES FOUND"), bytes > 0 ? String.format(Locale.ROOT, "%.1f GB", bytes / 1e9) : "UNDEFEATED", Words.t("YOU CAN PLAY NOW"),
                 new String[] { at }, new String[][] { { Words.t("PLAY"), "play" }, { Words.t("OK"), "" } }, false);
             return;
@@ -921,7 +920,7 @@ public class Launcher extends Activity {
         @JavascriptInterface public void clearCache() { ui.post(() -> { if (clearJitBtn != null) clearJitBtn.performClick(); pushState(); }); }
         @JavascriptInterface public void cancelImport() { ui.post(() -> { if (importer != null) importer.cancel(); }); }
         @JavascriptInterface public void quit() { ui.post(Launcher.this::finish); }
-        @JavascriptInterface public void ready() { ui.post(() -> { firstLook(); updater.start(); frames(); }); }
+        @JavascriptInterface public void ready() { ui.post(() -> { firstLook(); updater.start(); }); }      // (Skyline: its own picture, no trailer frames)
         @JavascriptInterface public void checkUpdate() { updater.check(true); }
         @JavascriptInterface public void updateNow() { ui.post(() -> updater.install()); }
         @JavascriptInterface public void updateLater() { updater.later(); }
