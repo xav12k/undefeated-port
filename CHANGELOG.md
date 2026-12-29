@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.1.9
+
+From the 0.1.8 log: while the game and a screen recorder ran, Android closed the launcher for too little memory (the game held about
+3 GB), and the recorder stopped with an error. The game itself did not crash.
+- The launcher's page and its WebView helper (about 400 MB) are taken down when the game starts, and made again on the way back.
+- Less memory held by the game: texture pool 500 MB on Low (was 800), 700 on Balanced, 1000 on High, and free to shrink again;
+  graphics memory kept for reuse up to 64 MB per kind (was 128).
+
 ## v0.1.8
 
 - Touch buttons COMIC, the first style: comic-book hexagons, deep navy with a thick red edge and a dark red shadow, white line

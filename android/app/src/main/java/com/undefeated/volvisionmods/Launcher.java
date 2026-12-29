@@ -1193,6 +1193,31 @@ public class Launcher extends Activity {
             i.putExtra("vk_driver", p.getString(VulkanDriverManager.PREF_DRIVER_MODE, "auto"));
         }
         startActivity(i);
+        ui.postDelayed(this::dropWeb, 2500);
+    }
+
+    /* While the game runs, the launcher's page and its WebView helper process held about 400 MB (0.1.8's log: Android closed the
+     * launcher for too little memory while the game and a screen recorder ran, and the recorder stopped with an error). The page is
+     * taken down when the game starts and made again when the player comes back. */
+    private boolean webGone;
+    private void dropWeb() {
+        final WebView w = web;
+        if (w == null || isFinishing()) return;
+        web = null; webGone = true;
+        if (updater != null) { updater.close(); updater = null; }
+        try {
+            w.loadUrl("about:blank");
+            w.removeJavascriptInterface("Android");
+            if (w.getParent() instanceof ViewGroup) ((ViewGroup) w.getParent()).removeView(w);
+            w.destroy();
+        } catch (Exception ignored) { }
+        View black = new View(this);
+        black.setBackgroundColor(Color.BLACK);
+        setContentView(black);
+    }
+    @Override protected void onRestart() {
+        super.onRestart();
+        if (webGone) { webGone = false; setupWeb(); }
     }
 
     private void pickPack() {

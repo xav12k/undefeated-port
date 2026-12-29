@@ -185,11 +185,11 @@ public class WdActivity extends SDLActivity {
             "r.Shadow.DistanceScale=" + (high ? "1.0" : "0.5"),
             "r.StaticMeshLODDistanceScale=" + (low ? "3.0" : high ? "1.0" : "2.5"), "r.DetailMode=" + (low ? 0 : high ? 2 : 1),
             "fx.Niagara.QualityLevel=" + (low ? 0 : high ? 2 : 1), "r.ParticleLODBias=" + (low ? 2 : high ? 0 : 1),
-            "r.Streaming.PoolSize=" + (low ? 800 : high ? 1200 : 900),
+            "r.Streaming.PoolSize=" + (low ? 500 : high ? 1000 : 700),
             /* UNDEFEATED 0.1.4: the render thread is what the pictures wait for (0.1.3's log, 1300 to 3200 draws on Low). No depth pass of
-             * its own on Low and Balanced: every object is handed over once instead of twice. The texture pool keeps its size and is not
-             * cut to what the driver calls video memory, and textures are looked at over 10 pictures instead of 5: fewer textures made again. */
-            "r.EarlyZPass=" + (high ? 3 : 0), "r.Streaming.LimitPoolSizeToVRAM=0", "r.Streaming.UseFixedPoolSize=1", "r.Streaming.FramesForFullUpdate=10",
+             * its own on Low and Balanced: every object is handed over once instead of twice. The texture pool is not cut to what the driver calls
+             * video memory (0.1.9: smaller again, 500 MB on Low, and free to shrink, for a screen recorder beside the game), and textures are looked at over 10 pictures instead of 5: fewer textures made again. */
+            "r.EarlyZPass=" + (high ? 3 : 0), "r.Streaming.LimitPoolSizeToVRAM=0", "r.Streaming.FramesForFullUpdate=10",
         };
         /* Low: what the graphics chip does without being missed at this resolution (all of them exist in this game's engine) */
         String[] lighter = {

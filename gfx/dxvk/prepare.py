@@ -280,7 +280,7 @@ replace(MC, "    type->heap->stats.memoryAllocated -= memory.memSize;\n    m_dev
 # UE4 streams textures by making each one again with more or fewer mips, and D3D11 uploads go through
 # staging buffers: DXVK gave memory back and asked again 800 times in 30 s on the render thread, about
 # 8 ms each on Turnip (0.1.3's log: up to 6.7 s of 30 s "graphics memory"). Empty chunks are now kept
-# up to HP_DXVK_SPARE_MB (128) per memory type, and device-local memory of its own (big textures,
+# up to HP_DXVK_SPARE_MB (64 since 0.1.9, was 128) per memory type, and device-local memory of its own (big textures,
 # render targets) is kept after it is freed, up to the same amount, for the next one of the same size
 # (sizes rounded up to 1 MB). When the driver has no memory left, the kept memory is given back first.
 replace(MH, "  struct DxvkMemoryType {\n", "  struct DxvkDeviceMemory;\n\n  struct DxvkMemoryType {\n", 1)
@@ -296,12 +296,12 @@ replace(MH, "    VkDeviceSize pickChunkSize(\n            uint32_t              
         "    bool hpDropSpare(DxvkMemoryType* type);\n")
 replace(MH, '#include "dxvk_adapter.h"\n', '#include <unordered_set>\n\n#include "dxvk_adapter.h"\n', 1)
 replace(MC, "namespace dxvk {\n", "namespace dxvk {\n\n"
-        "  // hp: how much empty device memory a memory type keeps (HP_DXVK_SPARE_MB, 128 MB)\n"
+        "  // hp: how much empty device memory a memory type keeps (HP_DXVK_SPARE_MB, 64 MB)\n"
         "  static VkDeviceSize hpSpareBytes() {\n"
         "    static VkDeviceSize v = 0;\n"
         "    if (!v) {\n"
         "      std::string e = env::getEnvVar(\"HP_DXVK_SPARE_MB\");\n"
-        "      int mb = e.empty() ? 128 : std::atoi(e.c_str());\n"
+        "      int mb = e.empty() ? 64 : std::atoi(e.c_str());\n"
         "      v = VkDeviceSize(mb < 0 ? 0 : mb) << 20;\n"
         "      if (!v) v = 1;\n"
         "    }\n"
