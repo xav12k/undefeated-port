@@ -194,7 +194,7 @@ public class WdActivity extends SDLActivity {
             "r.Shadow.DistanceScale=" + (high ? "1.0" : "0.5"),
             "r.StaticMeshLODDistanceScale=" + (low ? "4.0" : high ? "1.0" : "2.5"), "r.DetailMode=" + (low ? 0 : high ? 2 : 1),
             "fx.Niagara.QualityLevel=" + (low ? 0 : high ? 2 : 1), "r.ParticleLODBias=" + (low ? 2 : high ? 0 : 1),
-            "r.Streaming.PoolSize=" + (low ? 400 : high ? 900 : 600),
+            "r.Streaming.PoolSize=" + (low ? 300 : high ? 500 : 400),
             /* UNDEFEATED 0.1.4: the render thread is what the pictures wait for (0.1.3's log, 1300 to 3200 draws on Low). No depth pass of
              * its own on Low and Balanced: every object is handed over once instead of twice. The texture pool is not cut to what the driver calls
              * video memory (0.1.9: smaller again, 500 MB on Low, and free to shrink, for a screen recorder beside the game), and textures are looked at over 10 pictures instead of 5: fewer textures made again. */
@@ -254,7 +254,7 @@ public class WdActivity extends SDLActivity {
          * the game does not start, it goes back on. */
         String[] noDecals = { "r.DBuffer=0", "r.EarlyZPass=0", "r.EarlyZPassMovable=0" };
         lastScale = scale;
-        String[] withMods = { "r.Streaming.PoolSize=" + (low ? 250 : 400), "r.Streaming.MipBias=1", "r.Streaming.LimitPoolSizeToVRAM=1" };
+        String[] withMods = { "r.Streaming.PoolSize=" + (low ? 200 : 300), "r.Streaming.MipBias=1", "r.Streaming.LimitPoolSizeToVRAM=1" };
         for (String[] list : new String[][] { all, low ? lighter : null, mali != Gpu.NOT_MALI ? onMali : null, mali == Gpu.WEAK ? onSmall : null, weakest ? least : null, modded ? withMods : null, decalsOff ? noDecals : null }) {
             if (list != null) for (String v : list) if (!ue5Only(v)) set.put(v.substring(0, v.indexOf('=')), v);
         }
@@ -377,6 +377,7 @@ public class WdActivity extends SDLActivity {
 
     @Override protected void onCreate(Bundle b) {
         JavaCrash.install(this);
+        JavaCrash.survive();
         super.onCreate(b);
         registerReceiver(battery, new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
         if (mSurface == null) return;

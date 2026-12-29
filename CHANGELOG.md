@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.2.8
+
+- Graphics memory under HyperOS's 1.5 GB watch (0.2.7's log on High: 2.39 GB, "Error occurred", the game closed): texture pool
+  300 / 400 / 500 MB on Low / Balanced / High (was 400 / 600 / 900; 200 / 300 with a mod), DXVK keeps 32 MB of empty device memory
+  per memory type (was 64). The DXVK prof line says the graphics memory in use every 10 s.
+- That watch's RemoteServiceException ("GpuMemory ... greater than the monitoring threshold") is caught on the game's main thread
+  and written to the log instead of closing the game.
+- Checked against GALVAN's newest code (main = upscaler branch 143229a) with tools/galvan_diff: every general fix is in; what
+  differs is GALVAN's own game (aliens, crystals, Omnitrix, cheat codes, menu texts, UE5 file names) and UNDEFEATED's own tuning.
+
 ## v0.2.7
 
 - GRAPHICS > Decals: Off (a test, default On): r.DBuffer=0 with no early depth pass. The game's decals force a depth pass of every

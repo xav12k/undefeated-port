@@ -26,6 +26,24 @@ final class JavaCrash {
             if (before != null) before.uncaughtException(t, e);
         });
     }
+    /* UNDEFEATED 0.2.8: HyperOS watches the graphics memory of each app and, past 1.5 GB, throws RemoteServiceException into the app's
+     * main thread ("used 2391460kB GpuMemory is greater than the monitoring threshold", 0.2.7's log on High): "Error occurred" and
+     * the game is gone. The main thread's loop is run inside a catch: that one message is written to the log and the game goes on.
+     * (Android may still end it a few seconds later; the real cure is less graphics memory, which 0.2.8 also does.) */
+    static void survive() {
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+            while (true) {
+                try { android.os.Looper.loop(); return; }
+                catch (Throwable e) {
+                    String m = String.valueOf(e.getMessage());
+                    if (!e.getClass().getName().endsWith("RemoteServiceException") || !m.contains("GpuMemory")) throw e;
+                    caught("Android's graphics memory watch", e);
+                    gpuWarnings++;
+                }
+            }
+        });
+    }
+    static volatile int gpuWarnings;
     /** an error that was caught and lived through: the first 5 of a run are written */
     static void caught(String where, Throwable e) { if (caught++ < 5) write("caught in " + where, Thread.currentThread(), e); }
 
