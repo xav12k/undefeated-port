@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.1.5
+
+- New touch buttons, GLASS PAD, the first style: see-through frosted glass with a thin light edge, laid out like a gamepad (LT and LB
+  top left, RT and RB top right, View and Menu at the top, left stick with L3 above it, four round arrows, A B X Y with green, red,
+  blue and yellow letters, right stick with R3). Places and sizes start fresh once; the other styles are still under STYLE.
+- Every fix of GALVAN 0.3.23 (speed, bugs, Mali) is already in: the code was taken from it whole. Only the patches made for GALVAN's
+  own program (fixed addresses) and its own features (codes, powers) are off.
+
 ## v0.1.4
 
 Smoother pictures without frame generation (from the 0.1.3 log: the render thread is the limit, and graphics memory was given back

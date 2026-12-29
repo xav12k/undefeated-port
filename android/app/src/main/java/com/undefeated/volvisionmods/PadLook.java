@@ -17,6 +17,6 @@ final class PadLook {
         new PadLook("NEON", GLOW, 0x6E101424, 0x78080A16, 0x82040510, 0xFF35C9FF, 0xFFFFFFFF, 0xFFFFFFFF),
         new PadLook("FLAT", FLAT, 0x38000000, 0x38000000, 0x38000000, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF),
         new PadLook("CLEAR", CLEAR, 0x70000000, 0x70000000, 0x70000000, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF),
-        new PadLook("GREEN PAD", PAD, 0xF04A4A52, 0xF0202026, 0xF00C0C10, 0xFF4CD41C, 0xFF4CD41C, 0xFFFFFFFF),        // a whole gamepad: PadWhole
+        new PadLook("GLASS PAD", PAD, 0x40FFFFFF, 0x30FFFFFF, 0x1EFFFFFF, 0x5AFFFFFF, 0xB0FFFFFF, 0xFFFFFFFF),        // a whole gamepad in glass: PadWhole, the first choice
     };
 }

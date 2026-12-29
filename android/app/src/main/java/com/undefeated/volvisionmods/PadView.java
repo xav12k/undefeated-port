@@ -197,8 +197,8 @@ public class PadView extends View {
         if ("on".equals(touchMode)) shown = true;
         else if ("off".equals(touchMode)) shown = false;
         else shown = !hasHardwareGamepad();
-        look = PadLook.ALL[0];
-        String chosen = prefs.getString("pad_look", "");
+        look = PadLook.ALL[PadLook.ALL.length - 1];              // (UNDEFEATED: GLASS PAD first)
+        String chosen = prefs.getString("pad_look2", "");
         for (PadLook l : PadLook.ALL) if (l.name.equals(chosen)) look = l;
         full = isPad();
         grid = prefs.getBoolean("pad_grid", false);
@@ -231,8 +231,8 @@ public class PadView extends View {
         if (menu && !full && corner(b.icon) != 0) { b.r = 22 * k; b.cx = corner(b.icon) * k; b.cy = 34 * k; dress(b); return; }
         float px = b.px, py = b.py, pr = b.pr;
         if (isPad() && b.label.isEmpty()) {                      // (its row at the top is a little larger)
-            px = b.icon == MINUS ? 472 : b.icon == STAR ? 544 : b.icon == MENU ? 616 : b.icon == KEYS ? 682 : b.icon == EDIT ? 742 : b.icon == GAME ? 802 : 402;
-            py = 52; pr = b.icon == KEYS || b.icon == EDIT || b.icon == CODES || b.icon == GAME || b.icon == POWERS ? 23 : 29;
+            px = b.icon == MINUS ? 499 : b.icon == MENU ? 589 : b.icon == STAR ? 650 : b.icon == KEYS ? 696 : b.icon == EDIT ? 742 : b.icon == GAME ? 788 : 402;
+            py = 34; pr = b.icon == MINUS || b.icon == MENU ? 20 : 17;
         }
         b.r = pr * k * size / 100f * own(b) / 100f;
         b.cx = prefs.getFloat("pad_x_" + b.icon, side(px, w) / w) * w;
@@ -295,10 +295,10 @@ public class PadView extends View {
     private void placeWhole(int w, int h) {
         for (int i = 0; i < PadWhole.COUNT; i++) {
             float[] a = PadWhole.AT[i];
-            float q = k * size / 100f * prefs.getInt("whole_r_" + i, 100) / 100f;
+            float q = k * size / 100f * prefs.getInt("glass_r_" + i, 100) / 100f;
             ww[i] = a[2] * q; wh[i] = a[3] * q;
-            wx[i] = prefs.getFloat("whole_x_" + i, side(a[0], w) / w) * w;
-            wy[i] = prefs.getFloat("whole_y_" + i, (a[1] < 270 ? a[1] * k : h - (540 - a[1]) * k) / h) * h;
+            wx[i] = prefs.getFloat("glass_x_" + i, side(a[0], w) / w) * w;
+            wy[i] = prefs.getFloat("glass_y_" + i, (a[1] < 270 ? a[1] * k : h - (540 - a[1]) * k) / h) * h;
             if (i < 10) box(pad[i].box, wx[i], wy[i], ww[i], wh[i]);
         }
         float x = wx[PadWhole.CROSS], y = wy[PadWhole.CROSS], n = ww[PadWhole.CROSS] / 80f;
@@ -750,7 +750,7 @@ public class PadView extends View {
             } else if (styles) {
                 for (int i = 0; i < PadLook.ALL.length; i++) {
                     styleBox(i, tmp);
-                    if (tmp.contains(x, y)) { look = PadLook.ALL[i]; full = isPad(); prefs.edit().putString("pad_look", look.name).apply(); again(); }
+                    if (tmp.contains(x, y)) { look = PadLook.ALL[i]; full = isPad(); prefs.edit().putString("pad_look2", look.name).apply(); again(); }
                 }
                 chipBox(5, tmp);
                 if (tmp.contains(x, y)) styles = false;
@@ -766,10 +766,10 @@ public class PadView extends View {
                 else if (c == 0) {
                     SharedPreferences.Editor ed = prefs.edit();
                     for (Btn b : round) { ed.remove("pad_bind_" + b.icon); ed.remove("pad_x_" + b.icon); ed.remove("pad_y_" + b.icon); ed.remove("pad_r_" + b.icon); }
-                    ed.remove("pad_size"); ed.remove("pad_seen"); ed.remove("pad_look");
-                    for (int i = 0; i < PadWhole.COUNT; i++) { ed.remove("whole_x_" + i); ed.remove("whole_y_" + i); ed.remove("whole_r_" + i); }
+                    ed.remove("pad_size"); ed.remove("pad_seen"); ed.remove("pad_look2");
+                    for (int i = 0; i < PadWhole.COUNT; i++) { ed.remove("glass_x_" + i); ed.remove("glass_y_" + i); ed.remove("glass_r_" + i); }
                     ed.commit();
-                    size = seen = 100; look = PadLook.ALL[0]; full = false;
+                    size = seen = 100; look = PadLook.ALL[PadLook.ALL.length - 1]; full = true;
                     for (Btn b : round) b.bind = b.bind0;
                     again();
                 } else if (h != null) { drag = h; dragX = x; dragY = y; freeX = h.cx; freeY = h.cy; }
@@ -782,8 +782,8 @@ public class PadView extends View {
             wy[part] = snap(freeY += y - dragY, wh[part], getHeight());
             dragX = x; dragY = y;
         } else if (part >= 0 && (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL)) {
-            if (dragged) prefs.edit().putFloat("whole_x_" + part, wx[part] / getWidth()).putFloat("whole_y_" + part, wy[part] / getHeight()).apply();
-            else if (a == MotionEvent.ACTION_UP) prefs.edit().putInt("whole_r_" + part, next(OWN, prefs.getInt("whole_r_" + part, 100))).apply();
+            if (dragged) prefs.edit().putFloat("glass_x_" + part, wx[part] / getWidth()).putFloat("glass_y_" + part, wy[part] / getHeight()).apply();
+            else if (a == MotionEvent.ACTION_UP) prefs.edit().putInt("glass_r_" + part, next(OWN, prefs.getInt("glass_r_" + part, 100))).apply();
             part = -1;
             placeWhole(getWidth(), getHeight());
         } else if (a == MotionEvent.ACTION_MOVE && drag != null) {
