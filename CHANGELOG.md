@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.1.2
+
+- 0.1.1's log: no function was missing any more, Unreal's memory manager went through, and the game went on until it set up
+  physics. There it asked for its PhysX and APEX DLLs, did not get them, and stopped.
+- The game's own PhysX and APEX DLLs (Engine/Binaries/ThirdParty/PhysX/Win64/VS2015: PxFoundation, PxPvdSDK, PhysX3Common, PhysX3,
+  PhysX3Cooking, NvCloth, ApexFramework, APEX_Legacy, APEX_Clothing) are loaded now, like the exe. Nothing is copied.
+
 ## v0.1.1
 
 - Phase 2 starts: the 30 functions the game asked for and the app did not have are there now, all at once: strcpy, strcat, wcslen,
