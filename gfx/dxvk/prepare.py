@@ -242,15 +242,15 @@ replace(MH, "    void free(\n            VkDeviceSize  offset,\n            VkDe
         "    /** hp: true when nothing in the chunk is allocated */\n"
         "    bool isEmpty() const {\n"
         "      return m_freeList.size() == 1 && m_freeList[0].offset == 0 && m_freeList[0].length == m_memory.memSize;\n"
-        "    }\n    \n  private:\n    \n    struct FreeSlice {")
+        "    }\n\n    /** hp: the size of the chunk */\n    VkDeviceSize hpSize() const { return m_memory.memSize; }\n    \n  private:\n    \n    struct FreeSlice {")
 MC = "src/dxvk/dxvk_memory.cpp"
 replace(MC, "          VkDeviceSize          length) {\n    chunk->free(offset, length);\n  }",
         "          VkDeviceSize          length) {\n    chunk->free(offset, length);\n\n"
         "    if (chunk->isEmpty()) {\n"
-        "      uint32_t empty = 0;\n"
+        "      VkDeviceSize empty = 0;\n"
         "      for (const auto& c : type->chunks)\n"
-        "        empty += c->isEmpty() ? 1 : 0;\n"
-        "      if (empty > 1) {\n"
+        "        empty += c->isEmpty() ? c->hpSize() : 0;\n"
+        "      if (empty > std::max<VkDeviceSize>(type->chunkSize, hpSpareBytes())) {\n"
         "        for (auto i = type->chunks.begin(); i != type->chunks.end(); i++) {\n"
         "          if (i->ptr() == chunk) { type->chunks.erase(i); break; }   // the destructor frees the device memory\n"
         "        }\n"
@@ -276,6 +276,97 @@ replace(MC, "    type->heap->stats.memoryAllocated -= memory.memSize;\n    m_dev
         "    type->heap->stats.memoryAllocated -= memory.memSize;\n    m_device->adapter()->notifyHeapMemoryFree(type->heapId, memory.memSize);\n"
         "    hpMemLog(\"free\", type->memTypeId, memory.memSize, false, type->heap->stats.memoryAllocated);\n")
 
+# ---- keep spare device memory (UNDEFEATED 0.1.4) -------------------------------------------------
+# UE4 streams textures by making each one again with more or fewer mips, and D3D11 uploads go through
+# staging buffers: DXVK gave memory back and asked again 800 times in 30 s on the render thread, about
+# 8 ms each on Turnip (0.1.3's log: up to 6.7 s of 30 s "graphics memory"). Empty chunks are now kept
+# up to HP_DXVK_SPARE_MB (128) per memory type, and device-local memory of its own (big textures,
+# render targets) is kept after it is freed, up to the same amount, for the next one of the same size
+# (sizes rounded up to 1 MB). When the driver has no memory left, the kept memory is given back first.
+replace(MH, "  struct DxvkMemoryType {\n", "  struct DxvkDeviceMemory;\n\n  struct DxvkMemoryType {\n", 1)
+replace(MH, "    std::vector<Rc<DxvkMemoryChunk>> chunks;\n  };",
+        "    std::vector<Rc<DxvkMemoryChunk>> chunks;\n\n"
+        "    /** hp: freed device memory of its own, kept for the next allocation of the same size */\n"
+        "    std::vector<std::pair<VkDeviceMemory, VkDeviceSize>> hpSpare;\n  };")
+replace(MH, "    VkDeviceSize pickChunkSize(\n            uint32_t              memTypeId) const;\n",
+        "    VkDeviceSize pickChunkSize(\n            uint32_t              memTypeId) const;\n\n"
+        "    std::unordered_set<VkDeviceMemory> m_hpReusable;   // hp: own memory that may be kept when freed\n"
+        "    VkDeviceSize m_hpSpareBytes = 0;\n"
+        "    bool hpKeep(DxvkMemoryType* type, VkDeviceMemory mem, VkDeviceSize size);\n"
+        "    bool hpDropSpare(DxvkMemoryType* type);\n")
+replace(MH, '#include "dxvk_adapter.h"\n', '#include <unordered_set>\n\n#include "dxvk_adapter.h"\n', 1)
+replace(MC, "namespace dxvk {\n", "namespace dxvk {\n\n"
+        "  // hp: how much empty device memory a memory type keeps (HP_DXVK_SPARE_MB, 128 MB)\n"
+        "  static VkDeviceSize hpSpareBytes() {\n"
+        "    static VkDeviceSize v = 0;\n"
+        "    if (!v) {\n"
+        "      std::string e = env::getEnvVar(\"HP_DXVK_SPARE_MB\");\n"
+        "      int mb = e.empty() ? 128 : std::atoi(e.c_str());\n"
+        "      v = VkDeviceSize(mb < 0 ? 0 : mb) << 20;\n"
+        "      if (!v) v = 1;\n"
+        "    }\n"
+        "    return v;\n"
+        "  }\n", 1)
+replace(MC, "      DxvkDeviceMemory devMem = this->tryAllocDeviceMemory(\n        type, flags, size, priority, dedAllocInfo);\n\n      if (devMem.memHandle != VK_NULL_HANDLE)\n        memory = DxvkMemory(this, nullptr, type, devMem.memHandle, 0, size, devMem.memPointer);\n",
+        "      DxvkDeviceMemory devMem;\n"
+        "      bool hpReuse = !dedAllocInfo && isDeviceLocal && !(flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);\n"
+        "      if (hpReuse) {\n"
+        "        size = (size + (VkDeviceSize(1) << 20) - 1) & ~((VkDeviceSize(1) << 20) - 1);\n"
+        "        for (auto i = type->hpSpare.begin(); i != type->hpSpare.end(); i++) {\n"
+        "          if (i->second == size) {\n"
+        "            devMem.memHandle = i->first; devMem.memSize = size; devMem.memPointer = nullptr;\n"
+        "            type->hpSpare.erase(i); m_hpSpareBytes -= size;\n"
+        "            break;\n"
+        "          }\n"
+        "        }\n"
+        "      }\n"
+        "      if (!devMem.memHandle)\n"
+        "        devMem = this->tryAllocDeviceMemory(type, flags, size, priority, dedAllocInfo);\n"
+        "      if (!devMem.memHandle && this->hpDropSpare(type))\n"
+        "        devMem = this->tryAllocDeviceMemory(type, flags, size, priority, dedAllocInfo);\n"
+        "      if (devMem.memHandle != VK_NULL_HANDLE && hpReuse)\n"
+        "        m_hpReusable.insert(devMem.memHandle);\n\n"
+        "      if (devMem.memHandle != VK_NULL_HANDLE)\n"
+        "        memory = DxvkMemory(this, nullptr, type, devMem.memHandle, 0, size, devMem.memPointer);\n")
+replace(MC, "      devMem.memSize    = memory.m_length;\n      this->freeDeviceMemory(memory.m_type, devMem);\n",
+        "      devMem.memSize    = memory.m_length;\n"
+        "      if (m_hpReusable.count(devMem.memHandle) && this->hpKeep(memory.m_type, devMem.memHandle, devMem.memSize))\n"
+        "        return;\n"
+        "      m_hpReusable.erase(devMem.memHandle);\n"
+        "      this->freeDeviceMemory(memory.m_type, devMem);\n")
+replace(MC, "  void DxvkMemoryAllocator::freeDeviceMemory(\n",
+        "  bool DxvkMemoryAllocator::hpKeep(DxvkMemoryType* type, VkDeviceMemory mem, VkDeviceSize size) {\n"
+        "    if (size > hpSpareBytes()) return false;\n"
+        "    while (m_hpSpareBytes + size > hpSpareBytes() && !type->hpSpare.empty()) {\n"
+        "      auto old = type->hpSpare.front();\n"
+        "      type->hpSpare.erase(type->hpSpare.begin());\n"
+        "      m_hpSpareBytes -= old.second;\n"
+        "      m_hpReusable.erase(old.first);\n"
+        "      DxvkDeviceMemory d; d.memHandle = old.first; d.memPointer = nullptr; d.memSize = old.second;\n"
+        "      this->freeDeviceMemory(type, d);\n"
+        "    }\n"
+        "    if (m_hpSpareBytes + size > hpSpareBytes()) return false;\n"
+        "    type->hpSpare.emplace_back(mem, size);\n"
+        "    m_hpSpareBytes += size;\n"
+        "    return true;\n"
+        "  }\n\n"
+        "  bool DxvkMemoryAllocator::hpDropSpare(DxvkMemoryType* type) {\n"
+        "    bool any = false;\n"
+        "    for (auto& s : type->hpSpare) {\n"
+        "      m_hpReusable.erase(s.first);\n"
+        "      DxvkDeviceMemory d; d.memHandle = s.first; d.memPointer = nullptr; d.memSize = s.second;\n"
+        "      this->freeDeviceMemory(type, d);\n"
+        "      m_hpSpareBytes -= s.second;\n"
+        "      any = true;\n"
+        "    }\n"
+        "    type->hpSpare.clear();\n"
+        "    for (auto i = type->chunks.begin(); i != type->chunks.end(); ) {\n"
+        "      if ((*i)->isEmpty()) { i = type->chunks.erase(i); any = true; } else i++;\n"
+        "    }\n"
+        "    return any;\n"
+        "  }\n\n"
+        "  void DxvkMemoryAllocator::freeDeviceMemory(\n", 1)
+
 # ---- smaller memory chunks ----------------------------------------------------------------------
 # 128 MB chunks per memory type (and per priority) cost hundreds of MB on a phone where GPU memory
 # is system memory: a D3D11 device that Unity only creates to probe the GPU held 768 MB. Chunks
@@ -288,6 +379,9 @@ replace(MC, "    // Default to a chunk size of 128 MiB\n    VkDeviceSize chunkSi
         "      chunkSize = VkDeviceSize(std::atoi(hpChunk.c_str())) << 20;\n")
 replace(MC, "  DxvkMemoryAllocator::~DxvkMemoryAllocator() {\n    \n  }",
         "  DxvkMemoryAllocator::~DxvkMemoryAllocator() {\n"
+        "    for (uint32_t i = 0; i < m_memProps.memoryTypeCount; i++)\n"
+        "      for (auto& s : m_memTypes[i].hpSpare)\n"
+        "        m_vkd->vkFreeMemory(m_vkd->device(), s.first, nullptr);\n"
         "    if (!env::getEnvVar(\"HP_MEMLOG\").empty())\n"
         "      Logger::warn(\"hp mem allocator destroyed\");\n  }")
 
@@ -295,8 +389,8 @@ replace(MC, "  DxvkMemoryAllocator::~DxvkMemoryAllocator() {\n    \n  }",
 # targets and shadow maps would otherwise leave holes in the chunks that smaller allocations rarely
 # fill. Host-visible memory (staging, dynamic buffers - short-lived, every frame) stays in chunks:
 # a vkAllocateMemory per upload cost ~5 % of the main thread on Adreno (kgsl ioctls).
-replace(MC, "    if (size >= type->chunkSize || dedAllocInfo) {\n      DxvkDeviceMemory devMem = this->tryAllocDeviceMemory(",
-        "    if (size >= (isDeviceLocal && !(flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) ? type->chunkSize / 4 : type->chunkSize) || dedAllocInfo) {\n      DxvkDeviceMemory devMem = this->tryAllocDeviceMemory(")
+replace(MC, "    if (size >= type->chunkSize || dedAllocInfo) {\n",
+        "    if (size >= (isDeviceLocal && !(flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) ? type->chunkSize / 4 : type->chunkSize) || dedAllocInfo) {\n")
 
 # ---- GetFrameStatistics: a real SyncQPCTime ------------------------------------------------------
 # DXVK native fills SyncQPCTime only on Windows. Unity derives its unscaled clock from it: with the
@@ -1886,7 +1980,7 @@ replace("src/dxvk/dxvk_context.cpp",
         "    m_profNextQ = 0;\n"
         "    m_profNextS = 0;\n"
         "    m_profOpenRp = -1;\n"
-        "    if (m_profPool && (m_profFrame == 850 || m_profFrame % 1800 == 1750 || (hitch_drop && hitch_drop()))) {\n"
+        "    if (m_profPool && (m_profFrame == 850 || m_profFrame % 1800 == 1750)) {   // (not after a late second: its wait made the next one late too)\n"
         "      m_profSnap = true;\n"
         "      m_profResetDone = false;\n"
         "    }\n"

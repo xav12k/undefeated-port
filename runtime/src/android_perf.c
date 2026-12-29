@@ -230,13 +230,72 @@ static long cur_freq(int cpu) {
 }
 /* A hot phone can hold the prime core below the others: 3 looks (6 s) slower than them and the main thread may use all
  * fast cores again; 20 s later the prime core gets another try. */
+/* Which thread the prime core is for. GALVAN waited for its main thread; UNDEFEATED waits for Unreal's render thread (0.1.3's log:
+ * a game thread at 75-87 % of a mid core, the main one at 50-80 % with a quarter of it waiting for the render thread). Every 2 s the
+ * game threads' times are looked at: when one of them worked 10 % of the time more than the main thread, twice in a row, the prime
+ * core is its own and the main thread goes to the other fast cores, and back the same way. W64_PRIME_MAIN=1: always the main thread. */
+static int32_t holder;                                    /* 0: the main thread */
+static int32_t prime_tid(void) { return holder ? holder : ntids ? tids[0] : 0; }
+static uint64_t task_ns(int32_t t) {
+    struct timespec ts;
+    clockid_t id = (clockid_t)((~(unsigned)t << 3) | 6);  /* CPUCLOCK_PERTHREAD_MASK | CPUCLOCK_SCHED */
+    return clock_gettime(id, &ts) == 0 ? (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec : 0;
+}
+static void prime_to_busiest(void) {
+    static int checked, only_main;
+    static struct { int32_t t; uint64_t ns; } old[256];
+    static int nold, same;
+    static int32_t wanted;
+    static int64_t at;
+    if (!checked) { checked = 1; only_main = getenv("W64_PRIME_MAIN") != NULL; }
+    if (only_main || !ntids) return;
+    const int64_t now = now_ns(), span = at ? now - at : 0;
+    at = now;
+    struct { int32_t t; uint64_t ns; } cur[256];
+    int n = 0;
+    int32_t top = 0, mainid = tids[0];
+    uint64_t dtop = 0, dmain = 0;
+    DIR *d = opendir("/proc/self/task");
+    struct dirent *e;
+    while (d && (e = readdir(d)) && n < 256) {
+        const int32_t t = atoi(e->d_name);
+        if (t <= 0) continue;
+        cur[n].t = t; cur[n].ns = task_ns(t);
+        uint64_t before = cur[n].ns;
+        for (int i = 0; i < nold; i++) if (old[i].t == t) { before = old[i].ns; break; }
+        const uint64_t dn = cur[n].ns - before;
+        n++;
+        if (t == mainid) { dmain = dn; continue; }
+        char p[64], name[20] = "";
+        snprintf(p, sizeof p, "/proc/self/task/%d/comm", t);
+        FILE *f = fopen(p, "r");
+        if (f) { if (!fgets(name, sizeof name, f)) name[0] = 0; fclose(f); }
+        if (strncmp(name, "g_", 2)) continue;              /* (the game's own threads only: not DXVK, the driver or Android's) */
+        if (dn > dtop) { dtop = dn; top = t; }
+    }
+    if (d) closedir(d);
+    memcpy(old, cur, sizeof cur[0] * (size_t)n); nold = n;
+    if (span <= 0) return;
+    const int32_t want = top && dtop > dmain + (uint64_t)span / 10 ? top : mainid;
+    same = want == wanted ? same + 1 : 1;
+    wanted = want;
+    if (same < 2 || want == prime_tid()) return;
+    const int32_t was = prime_tid();
+    sched_setaffinity(was, sizeof rest, &rest);
+    if (sched_setaffinity(want, sizeof prime, &prime) != 0) { sched_setaffinity(was, sizeof prime, &prime); return; }
+    holder = want == mainid ? 0 : want;
+    static int told;
+    if (told++ < 20) w64_log("[perf] the prime core is for %s now (%d%% of a core, the main thread %d%%)", holder ? "the busiest game thread" : "the main thread",
+                             (int)(dtop * 100 / (uint64_t)span), (int)(dmain * 100 / (uint64_t)span));
+}
 static void prime_or_not(void) {
     static int slow, away;
     if (!ntids) return;
     if (away) {
-        if (--away == 0) { sched_setaffinity(tids[0], sizeof prime, &prime); slow = 0; }
+        if (--away == 0) { sched_setaffinity(prime_tid(), sizeof prime, &prime); slow = 0; }
         return;
     }
+    prime_to_busiest();
     long pf = 0, best = 0;
     for (int i = 0; i < 32; i++) {
         if (CPU_ISSET(i, &prime)) pf = cur_freq(i);
@@ -246,8 +305,8 @@ static void prime_or_not(void) {
     slow = pf && best && pf * 4 < best * 3 ? slow + 1 : 0;
     if (slow < 3) return;
     static int told;
-    if (told++ < 10) w64_log("[perf] prime core at %ld MHz, others at %ld: main thread on all fast cores for 20 s", pf / 1000, best / 1000);
-    sched_setaffinity(tids[0], sizeof fast, &fast);
+    if (told++ < 10) w64_log("[perf] prime core at %ld MHz, others at %ld: %s on all fast cores for 20 s", pf / 1000, best / 1000, holder ? "the busiest game thread" : "main thread");
+    sched_setaffinity(prime_tid(), sizeof fast, &fast);
     away = 10;
 }
 /* Slower cores for the same work (steady.c, usf_ease). In 0.3.22's log the mid cores were at their highest clock, 2.5 GHz, for threads
@@ -286,7 +345,7 @@ static void ease_look(void) {
     struct dirent *e;
     while (d && (e = readdir(d))) {
         const int32_t t = atoi(e->d_name);
-        if (t > 0) worth(t, !ease_now ? 1024 : ntids && t == tids[0] ? 800 : 560);
+        if (t > 0) worth(t, !ease_now ? 1024 : (ntids && t == tids[0]) || t == holder ? 800 : 560);
     }
     if (d) closedir(d);
 }
@@ -296,7 +355,7 @@ static void sweep_prime(void) {                           /* threads made by the
     cpu_set_t cur;
     while (d && (e = readdir(d))) {
         int32_t t = atoi(e->d_name);
-        if (t <= 0 || (ntids && t == tids[0])) continue;
+        if (t <= 0 || (ntids && t == tids[0]) || t == holder) continue;
         CPU_ZERO(&cur);
         if (sched_getaffinity(t, sizeof cur, &cur) == 0 && (CPU_EQUAL(&cur, &prime) || CPU_EQUAL(&cur, &fast)))
             sched_setaffinity(t, sizeof rest, &rest);

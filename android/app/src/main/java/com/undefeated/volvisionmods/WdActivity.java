@@ -177,15 +177,19 @@ public class WdActivity extends SDLActivity {
             "r.AmbientOcclusionLevels=" + (low ? 0 : 1), "r.BloomQuality=" + (low ? 1 : 3),
             "r.ShadowQuality=" + (low ? 0 : high ? 3 : 2), "r.Shadow.MaxResolution=" + (high ? 2048 : 1024),
             "r.Shadow.MaxCSMResolution=" + (high ? 2048 : 1024), "r.Shadow.CSM.MaxCascades=" + (low ? 1 : high ? 2 : 1),
-            "r.ViewDistanceScale=" + (low ? "0.5" : high ? "0.9" : "0.6"), "foliage.DensityScale=" + (low ? "0.3" : high ? "0.7" : "0.4"),
-            "r.SkeletalMeshLODBias=" + (high ? 0 : 1), "r.MaxAnisotropy=" + (low ? 1 : high ? 4 : 2),
+            "r.ViewDistanceScale=" + (low ? "0.4" : high ? "0.9" : "0.5"), "foliage.DensityScale=" + (low ? "0.3" : high ? "0.7" : "0.4"),
+            "r.SkeletalMeshLODBias=" + (low ? 2 : high ? 0 : 1), "r.MaxAnisotropy=" + (low ? 1 : high ? 4 : 2),
             "r.ContactShadows=0", "r.CapsuleShadows=0", "r.SceneColorFringeQuality=0", "r.LocalExposure=0", "r.EyeAdaptation.MethodOverride=2",
             "a.URO.Enable=1", "tick.AllowBatchedTicks=1", "r.Shadow.RadiusThreshold=" + (high ? "0.02" : low ? "0.05" : "0.08"),
             /* shadows took 7 to 9 ms in a crowded street on Balanced (0.2.5's log: 960 objects, 2 million corners) */
             "r.Shadow.DistanceScale=" + (high ? "1.0" : "0.7"),
-            "r.StaticMeshLODDistanceScale=" + (low ? "2.0" : high ? "1.0" : "1.4"), "r.DetailMode=" + (low ? 0 : high ? 2 : 1),
+            "r.StaticMeshLODDistanceScale=" + (low ? "3.0" : high ? "1.0" : "2.0"), "r.DetailMode=" + (low ? 0 : high ? 2 : 1),
             "fx.Niagara.QualityLevel=" + (low ? 0 : high ? 2 : 1), "r.ParticleLODBias=" + (low ? 2 : high ? 0 : 1),
-            "r.Streaming.PoolSize=" + (low ? 600 : high ? 1200 : 800),
+            "r.Streaming.PoolSize=" + (low ? 800 : high ? 1200 : 900),
+            /* UNDEFEATED 0.1.4: the render thread is what the pictures wait for (0.1.3's log, 1300 to 3200 draws on Low). No depth pass of
+             * its own on Low and Balanced: every object is handed over once instead of twice. The texture pool keeps its size and is not
+             * cut to what the driver calls video memory, and textures are looked at over 10 pictures instead of 5: fewer textures made again. */
+            "r.EarlyZPass=" + (high ? 3 : 0), "r.Streaming.LimitPoolSizeToVRAM=0", "r.Streaming.UseFixedPoolSize=1", "r.Streaming.FramesForFullUpdate=10",
         };
         /* Low: what the graphics chip does without being missed at this resolution (all of them exist in this game's engine) */
         String[] lighter = {

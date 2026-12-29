@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.1.4
+
+Smoother pictures without frame generation (from the 0.1.3 log: the render thread is the limit, and graphics memory was given back
+and asked for again up to 800 times in 30 s, about 8 ms each, up to 7 s of every 30 s).
+- Graphics memory is kept: empty memory blocks up to 128 MB per kind, and big textures' own memory for the next texture of the same
+  size (HP_DXVK_SPARE_MB changes the amount; given back when the driver runs out).
+- The fastest core goes to the busiest game thread (Unreal's render thread here) instead of always the main thread (W64_PRIME_MAIN=1:
+  as before).
+- Fewer draws on Low and Balanced: no separate depth pass, nearer view distance, simpler models sooner (Low: characters too).
+- Texture streaming: a fixed pool of 800 MB on Low, not cut to the driver's video memory, updated over 10 pictures.
+- The GPU timing no longer waits for the chip right after a late second.
+
 ## v0.1.3
 
 - 0.1.2's log: the game runs. All 13 parts load, Direct3D 11 works, the UE4 logo film, the menus, the save file, sound and the
