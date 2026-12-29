@@ -7,6 +7,8 @@
   pass start/end), at most 0.3 s; OnBufferEnd is no longer called for a voice destroyed meanwhile.
 - Resolution: back to 540p, 720p, 900p, 1080p and native (0.2.3's width steps are gone; a saved one becomes 720p).
 - Unreal's loading thread is off again (on in 0.2.3).
+- Saves in the log: every write, delete and rename of a file in SaveGames, and in Copy log the save files with size, time and what
+  their GVAS header says (engine version, save class).
 
 ## v0.2.4
 

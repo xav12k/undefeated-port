@@ -295,6 +295,7 @@ static uint64_t open_file(const char *path, uint32_t access, uint32_t disp, uint
     int fd = open(path, of | O_CLOEXEC, 0666);
     if (fd < 0 && (of & O_ACCMODE) == O_RDWR && errno == EACCES) fd = open(path, (of & ~O_ACCMODE) | O_RDONLY | O_CLOEXEC, 0666);
     if (strstr(path, "SaveGames")) { void look_opened(const char *, int, int); int e = errno; look_opened(path, fd, e); errno = e; }
+    if (strstr(path, "SaveGames") && wr) { static int told; int e = errno; if (told++ < 40) w64_log("[save] opened for writing (way %u) %s: %s", disp, strstr(path, "SaveGames"), fd >= 0 ? "ok" : strerror(e)); errno = e; }
     if (fd < 0) { w64_set_last_error(errno_to_win(errno)); return INVALID_HANDLE; }
     fobj_t *o = calloc(1, sizeof *o); o->fd = fd; snprintf(o->path, sizeof o->path, "%s", path);
     w64_set_last_error(exists && (disp == 2 || disp == 4) ? ERROR_ALREADY_EXISTS : 0);
@@ -371,6 +372,7 @@ static void WriteFile_(CPU *c)
     fobj_t *o = fobj(A(0));
     if (!o) { w64_set_last_error(ERROR_INVALID_HANDLE); RET(0); }
     logtrap(c, AP(1), AU(2));
+    if (!o->std && strstr(o->path, "SaveGames")) { static int told; if (told++ < 40) w64_log("[save] writes %u bytes to %s", AU(2), strstr(o->path, "SaveGames")); }
     uint64_t ov = A(4);
     ssize_t n;
     if (o->std) {
@@ -614,6 +616,7 @@ static void DeleteFileW_(CPU *c)
 {
     char p[1024];
     host_path_w(AW(0), p, sizeof p);
+    if (strstr(p, "SaveGames")) w64_log("[save] deletes %s", strstr(p, "SaveGames"));
     if (unlink(p)) { w64_set_last_error(errno_to_win(errno)); RET(0); }
     RET(1);
 }
@@ -629,6 +632,7 @@ static void MoveFileExW_(CPU *c)
     char a[1024], b[1024];
     host_path_w(AW(0), a, sizeof a);
     host_path_w(AW(1), b, sizeof b);
+    if (strstr(a, "SaveGames") || strstr(b, "SaveGames")) w64_log("[save] moves %s to %s", strstr(a, "SaveGames") ? strstr(a, "SaveGames") : a, strstr(b, "SaveGames") ? strstr(b, "SaveGames") : b);
     if (!(AU(2) & 1) && access(b, F_OK) == 0) { w64_set_last_error(ERROR_ALREADY_EXISTS); RET(0); }
     if (rename(a, b)) { w64_set_last_error(errno_to_win(errno)); RET(0); }
     RET(1);

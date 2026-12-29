@@ -495,6 +495,11 @@ public class Launcher extends Activity {
         if (hasLog) {
             appendTailFiltered(sb, logFile, 256L * 1024L, "copy-log");
         }
+        File[] sv = saveGames(this).listFiles();
+        sb.append("\n--- Saves ---\n");
+        if (sv == null || sv.length == 0) sb.append("(none)\n");
+        else for (File x : sv) sb.append(x.getName()).append("  ").append(x.length()).append(" bytes  ")
+                .append(new java.text.SimpleDateFormat("dd.MM. HH:mm:ss", Locale.ROOT).format(new java.util.Date(x.lastModified()))).append("  ").append(gvasInfo(x)).append('\n');
         File[] paks = paksDir(this).listFiles();
         if (paks != null) { sb.append("\n--- Paks ---\n"); for (File x : paks) if (x.isFile()) sb.append(x.getName()).append("  ").append(x.length() / 1048576).append(" MB\n"); }
         File jc = new File(userDir(this), "crash-java.txt");
@@ -1234,6 +1239,28 @@ public class Launcher extends Activity {
     /* The game's saves (Unreal: %LOCALAPPDATA%\UNDEFEATED\Saved\SaveGames, here inside the app's own folder, which file managers
      * can't open on newer Android): a .sav from a PC or another phone goes in with one tap, and comes out the same way. */
     static File saveGames(Activity a) { return new File(userDir(a), "C/Users/Player/AppData/Local/UNDEFEATED/Saved/SaveGames"); }
+    /* What a save says about itself (GVAS header): the engine that wrote it and the game's save class */
+    static String gvasInfo(File f) {
+        try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.BufferedInputStream(new FileInputStream(f)))) {
+            byte[] m = new byte[4];
+            in.readFully(m);
+            if (m[0] != 'G' || m[1] != 'V' || m[2] != 'A' || m[3] != 'S') return "not a GVAS save";
+            int sv = Integer.reverseBytes(in.readInt()), pv = Integer.reverseBytes(in.readInt());
+            int maj = Short.reverseBytes(in.readShort()) & 0xffff, min = Short.reverseBytes(in.readShort()) & 0xffff, pat = Short.reverseBytes(in.readShort()) & 0xffff;
+            int cl = Integer.reverseBytes(in.readInt());
+            String branch = fstr(in);
+            int fmt = Integer.reverseBytes(in.readInt()), n = Integer.reverseBytes(in.readInt());
+            if (n < 0 || n > 1000) return "engine " + maj + "." + min + "." + pat + " CL " + cl;
+            for (int i = 0; i < n; i++) { in.skipBytes(16); in.readInt(); if (fmt < 3) fstr(in); }
+            return "save v" + sv + ", package " + pv + ", engine " + maj + "." + min + "." + pat + " CL " + cl + " " + branch + ", class " + fstr(in);
+        } catch (Exception e) { return "unreadable (" + e.getMessage() + ")"; }
+    }
+    private static String fstr(java.io.DataInputStream in) throws java.io.IOException {
+        int n = Integer.reverseBytes(in.readInt());
+        if (n == 0) return "";
+        if (n < 0) { byte[] b = new byte[Math.min(-n * 2, 512)]; in.readFully(b); return new String(b, StandardCharsets.UTF_16LE).replace("\u0000", ""); }
+        byte[] b = new byte[Math.min(n, 512)]; in.readFully(b); return new String(b, StandardCharsets.ISO_8859_1).replace("\u0000", "");
+    }
     private void pickSave() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
