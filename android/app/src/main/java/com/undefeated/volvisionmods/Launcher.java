@@ -44,7 +44,7 @@ import java.util.Locale;
  * (Auto / Bundled Turnip / System / Custom .zip/.so), saves, presets, and launches the game.
  */
 public class Launcher extends Activity {
-    private static final int PICK_FOLDER = 1, PICK_PACK = 2, PICK_DRIVER = 3, EXPORT_LOG = 4, EXPORT_TEXTS = 5, IMPORT_SAVE = 6, EXPORT_SAVE = 7;
+    private static final int PICK_FOLDER = 1, PICK_PACK = 2, PICK_DRIVER = 3, EXPORT_LOG = 4, EXPORT_TEXTS = 5, IMPORT_SAVE = 6, EXPORT_SAVE = 7, IMPORT_MOD = 8;
     static final String PREFS = "wdrecomp";
     static final String PREF_RES = "res_mode";     // 540 | 720 | 900 | native
     static final String PREF_PRESET = "gfx_preset"; // low | balanced | high
@@ -492,6 +492,8 @@ public class Launcher extends Activity {
         if (hasLog) {
             appendTailFiltered(sb, logFile, 256L * 1024L, "copy-log");
         }
+        File[] paks = paksDir(this).listFiles();
+        if (paks != null) { sb.append("\n--- Paks ---\n"); for (File x : paks) if (x.isFile()) sb.append(x.getName()).append("  ").append(x.length() / 1048576).append(" MB\n"); }
         File jc = new File(userDir(this), "crash-java.txt");
         if (jc.isFile() && jc.length() > 0L) sb.append("\n--- Java crash ---\n").append(readSmallFile(jc)).append('\n');
         File errFile = new File(userDir(this), "stderr.log");
@@ -915,6 +917,8 @@ public class Launcher extends Activity {
         @JavascriptInterface public void importPack() { ui.post(Launcher.this::pickPack); }
         @JavascriptInterface public void importSave() { ui.post(Launcher.this::pickSave); }
         @JavascriptInterface public void exportSave() { ui.post(Launcher.this::saveOut); }
+        @JavascriptInterface public void importMod() { ui.post(Launcher.this::pickMod); }
+        @JavascriptInterface public void removeMods() { ui.post(Launcher.this::dropMods); }
         @JavascriptInterface public void importDriver() { ui.post(Launcher.this::pickDriver); }
         @JavascriptInterface public void copyLog() { ui.post(Launcher.this::copyRuntimeLog); }
         @JavascriptInterface public void exportLog() { ui.post(Launcher.this::exportRuntimeLog); }
@@ -1286,6 +1290,66 @@ public class Launcher extends Activity {
         }, "save-out").start();
     }
 
+    /* Mods: a .pak beside the game's own pak; Unreal mounts every pak in Content/Paks, and one whose name ends in _P wins over the
+     * game's files. The game folder may be inside the app's own folder, where file managers can't go, so the launcher puts it there. */
+    static File paksDir(Activity a) { return new File(gameDir(a), "UNDEFEATED/Content/Paks"); }
+    static boolean isMod(File f) { return f.isFile() && f.getName().toLowerCase(Locale.ROOT).endsWith(".pak") && !f.getName().equalsIgnoreCase("UNDEFEATED-WindowsNoEditor.pak"); }
+    private void pickMod() {
+        if (!GameImporter.installed(gameDir(this))) { pushStatus(Words.t("Add the game files first")); return; }
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        try { startActivityForResult(i, IMPORT_MOD); } catch (Exception e) { pushStatus(Words.t("No file picker on this phone")); }
+    }
+    private static boolean pakFooter(File f) throws java.io.IOException {
+        try (java.io.RandomAccessFile r = new java.io.RandomAccessFile(f, "r")) {
+            long n = r.length();
+            if (n < 64) return false;
+            int back = (int) Math.min(n, 512);
+            byte[] t = new byte[back];
+            r.seek(n - back);
+            r.readFully(t);
+            for (int i = 0; i + 4 <= back; i++)                                     // (the pak magic 0x5A6F12E1, little-endian)
+                if ((t[i] & 0xff) == 0xE1 && (t[i + 1] & 0xff) == 0x12 && (t[i + 2] & 0xff) == 0x6F && (t[i + 3] & 0xff) == 0x5A) return true;
+            return false;
+        }
+    }
+    private void modIn(Uri uri) {
+        pushStatus(Words.t("Adding the mod…"));
+        new Thread(() -> {
+            File dir = paksDir(this), tmp = new File(dir, ".mod-in.tmp");
+            try {
+                String name = shownName(uri);
+                if (name == null || !name.toLowerCase(Locale.ROOT).endsWith(".pak") || name.contains("/") || name.equalsIgnoreCase("UNDEFEATED-WindowsNoEditor.pak")) {
+                    ui.post(() -> pushStatus(Words.t("Pick the mod's .pak file (unzip it first if it came as a .zip)")));
+                    return;
+                }
+                if (!name.substring(0, name.length() - 4).endsWith("_P")) name = name.substring(0, name.length() - 4) + "_P.pak";   // (so it wins over the game's own files)
+                if (!dir.isDirectory() && !dir.mkdirs()) throw new java.io.IOException("folder");
+                try (java.io.InputStream in = getContentResolver().openInputStream(uri); java.io.FileOutputStream o = new java.io.FileOutputStream(tmp)) {
+                    if (in == null) throw new java.io.IOException("no file");
+                    byte[] buf = new byte[1 << 20];
+                    for (int n; (n = in.read(buf)) > 0; ) o.write(buf, 0, n);
+                }
+                if (!pakFooter(tmp)) { tmp.delete(); ui.post(() -> pushStatus(Words.t("That is not an Unreal .pak file"))); return; }
+                File f = new File(dir, name);
+                f.delete();
+                if (!tmp.renameTo(f)) throw new java.io.IOException("rename");
+                final String shown = name;
+                ui.post(() -> pushStatus(Words.t("Mod added") + ": " + shown));
+            } catch (Exception e) {
+                tmp.delete();
+                ui.post(() -> pushStatus(Words.t("The mod could not be added") + " (" + e.getMessage() + ")"));
+            }
+        }, "mod-in").start();
+    }
+    private void dropMods() {
+        File[] all = paksDir(this).listFiles();
+        int n = 0;
+        if (all != null) for (File f : all) if (isMod(f) && f.delete()) n++;
+        pushStatus(n == 0 ? Words.t("No mods to remove") : Words.t("Mods removed") + ": " + n);
+    }
+
     private void pickPack() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -1309,6 +1373,7 @@ public class Launcher extends Activity {
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
         if (req == EXPORT_TEXTS && res == RESULT_OK && data != null && data.getData() != null) { writeTexts(data.getData()); return; }
+        if (req == IMPORT_MOD && res == RESULT_OK && data != null && data.getData() != null) { modIn(data.getData()); return; }
         if (req == IMPORT_SAVE && res == RESULT_OK && data != null && data.getData() != null) { saveIn(data.getData()); return; }
         if (req == EXPORT_SAVE && res == RESULT_OK && data != null && data.getData() != null) { saveTo(data.getData()); return; }
         if (req == EXPORT_LOG && res == RESULT_OK && data != null && data.getData() != null) {

@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.2
+
+- GAME FILES: "Add mod (.pak)" puts a mod pak in the game's Content/Paks folder (it gets _P at the end of its name so it wins over
+  the game's own files; only real Unreal paks go in), and "Remove all mods" takes every pak but the game's own out again.
+- Copy log now lists the paks in Content/Paks.
+
 ## v0.2.1
 
 - GAME FILES has two new rows: "Add save file (.sav)" puts a save from a PC or another phone where the game reads it (the save there
