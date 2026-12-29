@@ -171,7 +171,12 @@ public class WdActivity extends SDLActivity {
             /* The glow around lights is a Fourier transform here, 2 to 3 ms of every picture: at half the size nobody sees it. */
             "r.Bloom.ScreenPercentage=" + (high ? 50 : 25), "r.TranslucencyLightingVolumeDim=" + (high ? 64 : 32),
             "r.VSync=0", "r.FinishCurrentFrame=0", "r.MotionBlurQuality=0", "r.DepthOfFieldQuality=0", "r.LightShaftQuality=0",
-            "r.AntiAliasingMethod=" + (low ? 1 : 2), "r.ScreenPercentage=" + scale, "t.MaxFPS=" + fps,
+            "r.AntiAliasingMethod=" + (low ? 1 : 2), "r.ScreenPercentage=" + scale,
+            /* UNDEFEATED 0.2.0: the frame rate is held at Present (STEADY, the frame pacer). Unreal's own limit on top of it slept the main
+             * thread to its own clock as well, and the two together made uneven pictures (0.1.9's log: the main thread asleep 7 to 15 % of
+             * the time while pictures came late). No hardware queries for each hidden-or-not test on Low and Balanced: the depth picture
+             * answers them, and each query was a draw of its own on the render thread. */
+            "t.MaxFPS=0", "r.HZBOcclusion=" + (high ? 0 : 1),
             "r.VolumetricFog=" + (high ? 1 : 0), "r.VolumetricCloud=" + (low ? 0 : 1),
             "r.DistanceFieldAO=0", "r.DistanceFieldShadowing=0", "r.SSR.Quality=" + (high ? 1 : 0),
             "r.AmbientOcclusionLevels=" + (low ? 0 : 1), "r.BloomQuality=" + (low ? 1 : 3),
@@ -248,7 +253,7 @@ public class WdActivity extends SDLActivity {
         StringBuilder g = new StringBuilder("[ScalabilityGroups]\r\nsg.ResolutionQuality=100\r\n");
         for (String k : new String[] { "ViewDistance", "AntiAliasing", "Shadow", "PostProcess", "Texture", "Effects", "Foliage" })
             g.append("sg.").append(k).append("Quality=").append(k.equals("Texture") && mali != Gpu.WEAK && !weakest ? Math.max(sg, 1) : sg).append("\r\n");
-        g.append("\r\n[/Script/Engine.GameUserSettings]\r\nbUseVSync=False\r\n");
+        g.append("\r\n[/Script/Engine.GameUserSettings]\r\nbUseVSync=False\r\nFrameRateLimit=0.000000\r\n");
         try (FileOutputStream o = new FileOutputStream(new File(dir, "GameUserSettings.ini"))) {
             o.write(g.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
         } catch (java.io.IOException e) { Log.w("WDRecomp", "GameUserSettings.ini: " + e); }

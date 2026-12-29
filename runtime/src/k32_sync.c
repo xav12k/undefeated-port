@@ -1681,10 +1681,13 @@ static void w64_yield_backoff(void)
         tl_streak = 0;
     }
     tl_last_ns = now;
-    if (tl_streak < 4) {
+    /* (UNDEFEATED 0.2.0: Unreal's main thread polls this way while it waits for the render thread and for its tasks; 100 to 300 us
+     * of sleep after 4 tries made each of those waits late, 7 to 15 % of the main thread in 0.1.9's log. Now 12 tries, then 50 us,
+     * and only a long wait gets 200 us.) */
+    if (tl_streak < 12) {
         sched_yield();
     } else {
-        struct timespec ts = { 0, (tl_streak < 16) ? 100000L : 300000L };
+        struct timespec ts = { 0, (tl_streak < 28) ? 50000L : 200000L };
         nanosleep(&ts, NULL);
     }
 }

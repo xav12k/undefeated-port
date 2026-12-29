@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.2.0
+
+From the 0.1.9 log (Low, 720): 23 to 28 fps with uneven pictures, the phone not hot. The main thread and the render thread both
+near a full core, the main one asleep or waiting a third of the time, 2000 to 3000 draws a picture.
+- One frame limit only: STEADY at Present. Unreal's own (t.MaxFPS, FrameRateLimit) is off, so the main thread no longer sleeps to a
+  second clock.
+- Short waits are shorter: a poll (Sleep 0) yields 12 times before it sleeps, and then 50 us instead of 100 to 300 us.
+- Low and Balanced: hidden-or-not answers from the depth picture (r.HZBOcclusion) instead of one hardware query, a draw of its own,
+  for each object.
+
 ## v0.1.9
 
 From the 0.1.8 log: while the game and a screen recorder ran, Android closed the launcher for too little memory (the game held about
