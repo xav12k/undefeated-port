@@ -1,4 +1,4 @@
-/* steady.c - "STEADY" frame rate: 60, 48 or 40 pictures a second, whichever the phone can keep up (W64_FPS_STEADY=1), and the
+/* steady.c - "STEADY" frame rate: 60, 48, 40 or 30 pictures a second, whichever the phone can keep up (W64_FPS_STEADY=1), and the
  * graphics chip's clock for every setting.
  *
  * Without a limit the game takes everything the phone has, is at 50 for two minutes, then the phone is hot, halves its
@@ -25,7 +25,9 @@ void gpu_kgsl_faster(void);
 extern volatile int usf_hot;                               /* android_perf.c */
 volatile int usf_gpu_busy = -1;                           /* percent, from DXVK every 10 s (gpu_boost.c) */
 
-static int rates[3] = { 60, 48, 40 }, lowest = 2, twice_60 = 0;
+/* UNDEFEATED (0.1.2's log): the main and render threads need 25 to 40 ms, so 40 was never held; 30 (4 pictures of a 120 Hz display,
+ * 2 of a 60 Hz one) is the last step now, an even rate instead of an uneven 25. */
+static int rates[4] = { 60, 48, 40, 30 }, lowest = 3, twice_60 = 0;
 volatile int usf_fg_pause;                                /* 1: no pictures made between the game's (gfx/dxvk/hp_fg.cpp) */
 static struct {
     int lv, frames, bad, good, tried;
@@ -134,8 +136,8 @@ int usf_rate(uint64_t now, int cap, int steady) {
     if (!s.start) {
         const char *hz = getenv("W64_DISPLAY_HZ");
         const char *twice = getenv("W64_FG_TWICE");
-        if (twice && *twice == '1') { rates[1] = 60; rates[2] = 30; twice_60 = 1; }
-        else if (hz && *hz && atoi(hz) < 110) { rates[1] = 40; lowest = 1; }
+        if (twice && *twice == '1') { rates[1] = 60; rates[2] = 30; lowest = 2; twice_60 = 1; }
+        else if (hz && *hz && atoi(hz) < 110) { rates[1] = 40; rates[2] = 30; lowest = 2; }
         s.start = now; s.cpu = main_cpu_ns();
     }
     static int made = -1;

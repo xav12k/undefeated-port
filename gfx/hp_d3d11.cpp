@@ -691,7 +691,7 @@ static void pace_frame_if_capped() {
         steady = st && *st == '1' && cap == 60;
         const char* tw = getenv("W64_FG_TWICE");
         if (steady && tw && *tw == '1') w64_log("[steady] 60 shown at 120, 60 as it is, or 30 shown at 60, as the phone can keep it up");
-        else if (steady) w64_log("[steady] 60, 48 or 40 fps, as the phone can keep it up (display: %s Hz)", getenv("W64_DISPLAY_HZ") ? getenv("W64_DISPLAY_HZ") : "?");
+        else if (steady) w64_log("[steady] 60, 48, 40 or 30 fps, as the phone can keep it up (display: %s Hz)", getenv("W64_DISPLAY_HZ") ? getenv("W64_DISPLAY_HZ") : "?");
         if (cap > 0) w64_log("[dxgi] frame pacer active: %d fps (%.2f ms)", cap, 1000.0 / cap);
     }
     if (cap <= 0) return;

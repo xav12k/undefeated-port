@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.1.3
+
+- 0.1.2's log: the game runs. All 13 parts load, Direct3D 11 works, the UE4 logo film, the menus, the save file, sound and the
+  tutorial films. It ran at 35 fps in the menus and 25 to 13 in the game: the game's main thread and its render thread were the
+  limit (3500 draws a picture), the graphics chip was only half busy.
+- The game's own quality choice (GameUserSettings.ini, Epic by default) now follows the launcher's preset: Low 0, Balanced 1, High 2.
+  It covered the effects, post processing, textures, foliage and view distance that Engine.ini did not name.
+- Balanced: one shadow cascade instead of two, a little less far detail and grass (fewer draws for the render thread).
+- STEADY can go down to an even 30 fps now (it stopped at 40, which this game did not hold, and then ran unevenly at 25).
+
 ## v0.1.2
 
 - 0.1.1's log: no function was missing any more, Unreal's memory manager went through, and the game went on until it set up

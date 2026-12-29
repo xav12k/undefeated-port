@@ -176,8 +176,8 @@ public class WdActivity extends SDLActivity {
             "r.DistanceFieldAO=0", "r.DistanceFieldShadowing=0", "r.SSR.Quality=" + (high ? 1 : 0),
             "r.AmbientOcclusionLevels=" + (low ? 0 : 1), "r.BloomQuality=" + (low ? 1 : 3),
             "r.ShadowQuality=" + (low ? 0 : high ? 3 : 2), "r.Shadow.MaxResolution=" + (high ? 2048 : 1024),
-            "r.Shadow.MaxCSMResolution=" + (high ? 2048 : 1024), "r.Shadow.CSM.MaxCascades=" + (low ? 1 : high ? 3 : made ? 1 : 2),
-            "r.ViewDistanceScale=" + (low ? "0.5" : high ? "1.0" : "0.7"), "foliage.DensityScale=" + (low ? "0.3" : high ? "0.8" : "0.5"),
+            "r.Shadow.MaxCSMResolution=" + (high ? 2048 : 1024), "r.Shadow.CSM.MaxCascades=" + (low ? 1 : high ? 2 : 1),
+            "r.ViewDistanceScale=" + (low ? "0.5" : high ? "0.9" : "0.6"), "foliage.DensityScale=" + (low ? "0.3" : high ? "0.7" : "0.4"),
             "r.SkeletalMeshLODBias=" + (high ? 0 : 1), "r.MaxAnisotropy=" + (low ? 1 : high ? 4 : 2),
             "r.ContactShadows=0", "r.CapsuleShadows=0", "r.SceneColorFringeQuality=0", "r.LocalExposure=0", "r.EyeAdaptation.MethodOverride=2",
             "a.URO.Enable=1", "tick.AllowBatchedTicks=1", "r.Shadow.RadiusThreshold=" + (high ? "0.02" : low ? "0.05" : "0.08"),
@@ -237,6 +237,17 @@ public class WdActivity extends SDLActivity {
         try (FileOutputStream o = new FileOutputStream(new File(dir, "Engine.ini"))) {
             o.write(b.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
         } catch (java.io.IOException e) { Log.w("WDRecomp", "Engine.ini: " + e); }
+        /* UNDEFEATED (UE 4.18) keeps its own quality choice in GameUserSettings.ini, Epic (3) by default: the scalability groups that
+         * Engine.ini does not name (post processing, effects, textures, foliage, view distance) followed it. Each start gets the
+         * launcher's preset instead (Low 0, Balanced 1, High 2); resolution stays with r.ScreenPercentage above. */
+        int sg = low || weakest ? 0 : high ? 2 : 1;
+        StringBuilder g = new StringBuilder("[ScalabilityGroups]\r\nsg.ResolutionQuality=100\r\n");
+        for (String k : new String[] { "ViewDistance", "AntiAliasing", "Shadow", "PostProcess", "Texture", "Effects", "Foliage" })
+            g.append("sg.").append(k).append("Quality=").append(k.equals("Texture") && mali != Gpu.WEAK && !weakest ? Math.max(sg, 1) : sg).append("\r\n");
+        g.append("\r\n[/Script/Engine.GameUserSettings]\r\nbUseVSync=False\r\n");
+        try (FileOutputStream o = new FileOutputStream(new File(dir, "GameUserSettings.ini"))) {
+            o.write(g.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (java.io.IOException e) { Log.w("WDRecomp", "GameUserSettings.ini: " + e); }
     }
 
     /** UNDEFEATED is Unreal Engine 4.18: settings that only Unreal Engine 5 (GALVAN) knows are left out of Engine.ini. */
