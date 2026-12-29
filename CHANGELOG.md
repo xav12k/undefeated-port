@@ -4,7 +4,9 @@
 
 - GAME FILES: "Add mod (.pak)" puts a mod pak in the game's Content/Paks folder (it gets _P at the end of its name so it wins over
   the game's own files; only real Unreal paks go in), and "Remove all mods" takes every pak but the game's own out again.
-- Copy log now lists the paks in Content/Paks.
+- Copy log now lists the paks in Content/Paks, and every 30 s how much memory the game uses.
+- With a mod in Content/Paks the game keeps smaller textures (pool 300 MB on Low, 450 otherwise, one mip smaller): Android closed
+  the game at 3 GB with the Superman mod.
 
 ## v0.2.1
 

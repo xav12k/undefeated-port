@@ -101,8 +101,31 @@ static void *memreport_thread(void *arg)
     return NULL;
 }
 
+/* W64_MEMLITE=<secs>: one line from /proc/self/status (cheap: no walk over every mapping, which holds the memory lock) */
+static void *memlite_thread(void *arg)
+{
+    int secs = (int)(intptr_t)arg;
+    long peak = 0;
+    for (;;) {
+        sleep((unsigned)secs);
+        FILE *f = fopen("/proc/self/status", "r");
+        if (!f) return NULL;
+        char line[256];
+        long rss = 0, anon = 0, file = 0, shm = 0, swap = 0;
+        while (fgets(line, sizeof line, f)) {
+            sscanf(line, "VmRSS: %ld", &rss); sscanf(line, "RssAnon: %ld", &anon); sscanf(line, "RssFile: %ld", &file);
+            sscanf(line, "RssShmem: %ld", &shm); sscanf(line, "VmSwap: %ld", &swap);
+        }
+        fclose(f);
+        if (rss > peak) peak = rss;
+        w64_log("[mem] %ld MB in use (own %ld, files %ld, shared %ld), %ld MB swapped, highest %ld MB",
+                rss >> 10, anon >> 10, file >> 10, shm >> 10, swap >> 10, peak >> 10);
+    }
+}
 void w64_memreport_start(void)
 {
+    const char *l = getenv("W64_MEMLITE");
+    if (l && atoi(l) > 0) { pthread_t t; if (!pthread_create(&t, NULL, memlite_thread, (void *)(intptr_t)atoi(l))) pthread_detach(t); }
     const char *e = getenv("W64_MEMMAP");
     int secs = e ? atoi(e) : 0;
     if (secs <= 0) return;

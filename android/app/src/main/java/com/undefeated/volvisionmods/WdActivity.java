@@ -148,6 +148,7 @@ public class WdActivity extends SDLActivity {
      * settings from its command line). The heavy Unreal 5 parts are off in every preset: Lumen, virtual shadow maps,
      * Nanite and temporal super resolution cost more than a phone's GPU has.
      */
+    static boolean modded;
     static void writeEngineIni(File user, String preset, boolean small, int fps, int mali, boolean made, boolean weakest) {
         boolean low = "low".equals(preset), high = "high".equals(preset);
         int scale = low ? 70 : high ? 100 : 80;
@@ -238,7 +239,10 @@ public class WdActivity extends SDLActivity {
         StringBuilder b = new StringBuilder("[SystemSettings]\r\n");
         /* one line for each setting: a later list wins */
         java.util.LinkedHashMap<String, String> set = new java.util.LinkedHashMap<>();
-        for (String[] list : new String[][] { all, low ? lighter : null, mali != Gpu.NOT_MALI ? onMali : null, mali == Gpu.WEAK ? onSmall : null, weakest ? least : null }) {
+        /* a mod pak (a new hero model and its textures) comes on top of the game's memory, which is near Android's limit on a phone
+         * already: Android closed the game with Superman at 3 GB. Smaller textures make room for it. */
+        String[] withMods = { "r.Streaming.PoolSize=" + (low ? 300 : 450), "r.Streaming.MipBias=1", "r.Streaming.LimitPoolSizeToVRAM=1" };
+        for (String[] list : new String[][] { all, low ? lighter : null, mali != Gpu.NOT_MALI ? onMali : null, mali == Gpu.WEAK ? onSmall : null, weakest ? least : null, modded ? withMods : null }) {
             if (list != null) for (String v : list) if (!ue5Only(v)) set.put(v.substring(0, v.indexOf('=')), v);
         }
         for (String v : set.values()) b.append(v).append("\r\n");
@@ -459,6 +463,10 @@ public class WdActivity extends SDLActivity {
             nativeSetenv("W64_LOOK_STEPS", "1");              /* a black picture: the log tells which step turned black (hp_look.cpp) */
             nativeSetenv("DXVK_ASYNC", "0");                  /* no step is left out while its program is still being made */
         }
+        File[] paks = new File(getArguments()[0], "UNDEFEATED/Content/Paks").listFiles();
+        modded = false;
+        if (paks != null) for (File x : paks) if (Launcher.isMod(x)) { modded = true; android.util.Log.i("WDRecomp", "mod pak: " + x.getName() + " " + (x.length() >> 20) + " MB"); }
+        nativeSetenv("W64_MEMLITE", "30");                     /* (memory every 30 s in the log: what fills it before Android closes the game) */
         writeEngineIni(new File(getArguments()[1]), preset, "540".equals(resMode), fpsCap, mali, fg != null, weak);
         nativeSetenv("W64_WEAK", weak ? "1" : "0");
         nativeSetenv("SE64_JIT_TSO", String.valueOf(in != null ? in.getIntExtra("memory", 3) : 3));
