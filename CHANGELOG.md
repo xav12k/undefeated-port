@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.6
+
+- GRAPHICS > CPU mode: Safe (default, as before), Fast or Fastest, the translator's memory order (SE64_JIT_TSO 3/2/1). The launcher
+  showed the setting but never passed it on, so every build ran Safe: an ordered load and store on every memory access.
+  Fast keeps ordered stores only; Fastest orders only what the game itself locks (quickest, may crash). The first start after a
+  change translates the game's code again.
+
 ## v0.2.5
 
 - Crash fix (0.2.3's log, signal 11 at 0x10 in the game right after IXAVoice::DestroyVoice, a second game thread in the same sound

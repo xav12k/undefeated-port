@@ -881,7 +881,7 @@ public class Launcher extends Activity {
             o.put("driver", driverLabel(p));
             o.put("weak", weak(this) ? "On" : "Off");
             if (weak(this)) { o.put("res", "540p"); o.put("preset", "Low"); if (!FrameGen.on(this)) o.put("fps", "30 FPS"); }
-            int mem = p.getInt(PREF_MEMORY, 2);
+            int mem = p.getInt(PREF_MEMORY, 3);
             o.put("memory", mem == 3 ? "Safe" : mem == 2 ? "Fast" : "Fastest");
             o.put("meter", p.getBoolean(PREF_FPSMETER, false) ? "On" : "Off");
             o.put("ver", BuildConfig.VERSION_NAME);
@@ -952,7 +952,7 @@ public class Launcher extends Activity {
                 }
                 else if ("memory".equals(key)) {
                     SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
-                    int m = p.getInt(PREF_MEMORY, 2);
+                    int m = p.getInt(PREF_MEMORY, 3);
                     p.edit().putInt(PREF_MEMORY, m == 1 ? 3 : m - 1).apply();
                     js("onStatus(" + JSONObject.quote(Words.t("The next start takes a few minutes longer: the game's code is translated again")) + ")");
                     pushState();
@@ -1184,6 +1184,10 @@ public class Launcher extends Activity {
         Intent i = new Intent(this, WdActivity.class);
         i.putExtra("game_dir", gameDir(this).getAbsolutePath());
         i.putExtra("user_dir", userDir(this).getAbsolutePath());
+        /* UNDEFEATED 0.2.6: the translator's memory order is the player's choice (GRAPHICS > CPU mode). Safe puts an ordered load and
+         * store on every memory access of the game, as an x86 chip does; Fast keeps the ordered stores only; Fastest orders only what
+         * the game itself locks. Until now the choice was shown but never passed on: every build ran Safe. */
+        i.putExtra("memory", p.getInt(PREF_MEMORY, 3));
         i.putExtra("save_dir", saveDir(this).getAbsolutePath());
         final boolean weak = weak(this);
         i.putExtra("weak", weak);
