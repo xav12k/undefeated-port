@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.5
+
+- Crash fix (0.2.3's log, signal 11 at 0x10 in the game right after IXAVoice::DestroyVoice, a second game thread in the same sound
+  object): DestroyVoice now waits, as XAudio2 does, until the mixer thread is not inside a callback into the game (OnBufferEnd,
+  pass start/end), at most 0.3 s; OnBufferEnd is no longer called for a voice destroyed meanwhile.
+- Resolution: back to 540p, 720p, 900p, 1080p and native (0.2.3's width steps are gone; a saved one becomes 720p).
+- Unreal's loading thread is off again (on in 0.2.3).
+
 ## v0.2.4
 
 - Mods: the launcher reads a pak's version. UNDEFEATED is Unreal 4.18 (exe: ++UE4+Release-4.18-CL-3832480) and reads pak versions

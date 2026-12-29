@@ -53,6 +53,19 @@ typedef struct {
 
 static pthread_mutex_t g_xamu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_xacv;
+/* UNDEFEATED 0.2.5: DestroyVoice returned at once while this mixer thread was still calling that voice's callbacks (OnBufferEnd,
+ * pass start/end) into the game; the game then freed the sound and the crash came at a null pointer (0.2.3's log, the guest right
+ * after DestroyVoice, a second thread in the same sound object). XAudio2 itself waits until no callback runs: so does this. */
+static pthread_cond_t g_cbcv = PTHREAD_COND_INITIALIZER;
+static int g_cb_firing;
+static pthread_t g_mixer_tid;
+static void xa_firing(int on)
+{
+    pthread_mutex_lock(&g_xamu);
+    g_cb_firing = on;
+    if (!on) pthread_cond_broadcast(&g_cbcv);
+    pthread_mutex_unlock(&g_xamu);
+}
 static int g_xacv_ready;
 static xavoice_t g_voices[XA_MAX_VOICES];
 static xa2_t g_xa2;
@@ -199,6 +212,7 @@ static void xa_fire_pass_end(CPU *cb_cpu, uint64_t *pass_eng, int n_eng, uint64_
 static void *xa_mixer_thread(void *arg)
 {
     (void)arg;
+    g_mixer_tid = pthread_self();
     setpriority(PRIO_PROCESS, 0, -16);
     int sink_ok = w64_audio_sink_open(XA_RATE, 2) == 0;
     int dev_frames = (sink_ok && w64_audio_sink_dev_frames) ? w64_audio_sink_dev_frames() : 1024;
@@ -256,6 +270,7 @@ static void *xa_mixer_thread(void *arg)
         /* Fire XAudio2 processing pass start callbacks outside the mutex so Wwise/FMOD can
          * submit source buffers synchronously on each audio quantum without deadlocking. */
         if (n_eng > 0 || n_pv > 0) {
+            xa_firing(1);
             if (!cb_cpu) {
                 cb_cpu = calloc(1, sizeof(CPU));
                 if (cb_cpu) w64_thread_attach(cb_cpu);
@@ -273,6 +288,7 @@ static void *xa_mixer_thread(void *arg)
                     if (fn > 0x10000) w64_call(cb_cpu, fn, 2, pass_vcb[pi], (uint64_t)pass_vreq[pi]);
                 }
             }
+            xa_firing(0);
         }
 
         pthread_mutex_lock(&g_xamu);
@@ -301,7 +317,7 @@ static void *xa_mixer_thread(void *arg)
                 stat_underruns++;
             xa_cv_wait_ms_locked((n_eng > 0 || n_pv > 0) ? 5 : 10);
             pthread_mutex_unlock(&g_xamu);
-            if (n_eng > 0 || n_pv > 0) xa_fire_pass_end(cb_cpu, pass_eng, n_eng, pass_vcb, n_pv);
+            if (n_eng > 0 || n_pv > 0) { xa_firing(1); xa_fire_pass_end(cb_cpu, pass_eng, n_eng, pass_vcb, n_pv); xa_firing(0); }
             goto maybe_log;
         }
 
@@ -400,6 +416,7 @@ static void *xa_mixer_thread(void *arg)
         else usleep((useconds_t)((nframes * 1000000ULL) / XA_RATE));
         stat_frames += (unsigned long)nframes;
 
+        if (ndone > 0 || n_eng > 0 || n_pv > 0) xa_firing(1);
         if (ndone > 0) {
             if (!cb_cpu) {
                 cb_cpu = calloc(1, sizeof(CPU));
@@ -407,6 +424,7 @@ static void *xa_mixer_thread(void *arg)
             }
             if (cb_cpu) {
                 for (int ci = 0; ci < ndone; ci++) {
+                    if (!xa_voice_cb_alive(done_cbs[ci].cb)) continue;            /* (its voice was destroyed meanwhile) */
                     uint64_t vt = rd64(done_cbs[ci].cb);
                     uint64_t fn = vt ? rd64(vt + 4 * 8) : 0; /* IXAudio2VoiceCallback::OnBufferEnd */
                     if (fn) w64_call(cb_cpu, fn, 2, done_cbs[ci].cb, done_cbs[ci].ctx);
@@ -415,6 +433,7 @@ static void *xa_mixer_thread(void *arg)
             stat_cbs += (unsigned long)ndone;
         }
         if (n_eng > 0 || n_pv > 0) xa_fire_pass_end(cb_cpu, pass_eng, n_eng, pass_vcb, n_pv);
+        if (ndone > 0 || n_eng > 0 || n_pv > 0) xa_firing(0);
 
     maybe_log:;
         struct timespec now;
@@ -507,6 +526,13 @@ static void xv_DestroyVoice_(CPU *c)
     xavoice_t *v = AP(0);
     pthread_mutex_lock(&g_xamu);
     if (v) { v->playing = 0; v->qn = 0; v->used = 0; }
+    if (!pthread_equal(pthread_self(), g_mixer_tid)) {
+        struct timespec until;
+        clock_gettime(CLOCK_REALTIME, &until);
+        until.tv_nsec += 300000000L;
+        if (until.tv_nsec >= 1000000000L) { until.tv_sec++; until.tv_nsec -= 1000000000L; }
+        while (g_cb_firing) if (pthread_cond_timedwait(&g_cbcv, &g_xamu, &until)) break;     /* (at most 0.3 s: never a lock-up) */
+    }
     pthread_mutex_unlock(&g_xamu);
     RETV();
 }

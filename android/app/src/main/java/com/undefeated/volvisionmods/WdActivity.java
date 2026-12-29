@@ -254,7 +254,7 @@ public class WdActivity extends SDLActivity {
         for (String v : set.values()) b.append(v).append("\r\n");
         /* The main thread read 995 files in 30 s itself (689 ms of the main thread, 0.2.0's log, the city): Unreal's own loading thread
          * takes them, as on consoles. */
-        b.append("\r\n[/Script/Engine.StreamingSettings]\r\ns.AsyncLoadingThreadEnabled=True\r\ns.EventDrivenLoaderEnabled=True\r\n");
+        /* (0.2.3 turned Unreal's loading thread on; 0.2.3 crashed after some minutes, so it is off again until a log shows it is safe) */
         b.append("\r\n[/Script/WindowsTargetPlatform.WindowsTargetSettings]\r\nDefaultGraphicsRHI=DefaultGraphicsRHI_DX11\r\n" + (low ? "AudioMaxChannels=" + (weakest ? 12 : 20) + "\r\n" : ""));
         try (FileOutputStream o = new FileOutputStream(new File(dir, "Engine.ini"))) {
             o.write(b.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -464,7 +464,7 @@ public class WdActivity extends SDLActivity {
         nativeSetenv("W64_FG", fg != null ? "1" : "0");
         nativeSetenv("W64_FPS_STEADY", steady ? "1" : "0");
         nativeSetenv("W64_GFX_PRESET", preset);
-        String resMode = (in != null && in.hasExtra("res_mode")) ? in.getStringExtra("res_mode") : prefs.getString(Launcher.PREF_RES, "w960");
+        String resMode = (in != null && in.hasExtra("res_mode")) ? in.getStringExtra("res_mode") : prefs.getString(Launcher.PREF_RES, "720");
         resMode = Launcher.normRes(resMode);
         resWidth = resMode.startsWith("w") ? Integer.parseInt(resMode.substring(1)) : 0;
         String gpu = Gpu.name(this);
@@ -479,7 +479,7 @@ public class WdActivity extends SDLActivity {
         if (paks != null) for (File x : paks) if (Launcher.isMod(x)) { modded = true; android.util.Log.i("WDRecomp", "mod pak: " + x.getName() + " " + (x.length() >> 20) + " MB"); }
 nativeSetenv("W64_MEMLITE", modded ? "10" : "30");
         if (modded) nativeSetenv("W64_MOD_GUARD_MB", "2500");                     /* (memory every 30 s in the log: what fills it before Android closes the game) */
-        writeEngineIni(new File(getArguments()[1]), preset, false, fpsCap, mali, fg != null, weak);
+        writeEngineIni(new File(getArguments()[1]), preset, "540".equals(resMode), fpsCap, mali, fg != null, weak);
         nativeSetenv("W64_WEAK", weak ? "1" : "0");
         nativeSetenv("SE64_JIT_TSO", String.valueOf(in != null ? in.getIntExtra("memory", 3) : 3));
         String args = "-dx11 -nosplash -nomoviestartup";
@@ -522,7 +522,7 @@ nativeSetenv("W64_MEMLITE", modded ? "10" : "30");
 
         /* Internal render resolution scaling (preserving exact device aspect ratio) */
         if (!"native".equals(resMode)) {
-            int maxW = resWidth > 0 ? resWidth : 1280;
+            int maxW = "900".equals(resMode) ? 1600 : "1080".equals(resMode) ? 1920 : 1280;
             DisplayMetrics dm = new DisplayMetrics();
             getWindowManager().getDefaultDisplay().getRealMetrics(dm);
             int w = Math.max(dm.widthPixels, dm.heightPixels), h = Math.min(dm.widthPixels, dm.heightPixels);

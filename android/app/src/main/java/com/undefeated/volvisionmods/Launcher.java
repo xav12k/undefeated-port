@@ -338,30 +338,16 @@ public class Launcher extends Activity {
     }
     private String defaultPreset() { return isStrong() ? "balanced" : "low"; }
     private int defaultFps() { return FPS_STEADY; }
-    private String defaultRes() { return isStrong() ? "w960" : "w768"; }
-    /* UNDEFEATED 0.2.3: the resolution is the size the game draws at, in steps (her wish: "the game has many resolutions like 840x"):
-     * the phone's own scaler makes it fill the screen for nothing, and no second step in the game makes it smaller again. The old
-     * values (540/720/900/1080, which drew at 70 % of a 1280-1920 wide surface on Low) become the nearest step. */
-    static final String[] RES_STEPS = { "w640", "w768", "w854", "w960", "w1120", "w1280", "w1600", "w1920", "native" };
+    private String defaultRes() { return isStrong() ? "720" : "540"; }
+    /* UNDEFEATED 0.2.5: back to 540p / 720p / 900p / 1080p / native, as she asked (0.2.3's width steps are gone; a saved one becomes 720p). */
+    static final String[] RES_STEPS = { "540", "720", "900", "1080", "native" };
     static String normRes(String r) {
-        if (r == null) return "w960";
-        switch (r) {
-            case "540": return "w640";
-            case "720": return "w854";
-            case "900": return "w1120";
-            case "1080": return "w1280";
-            default: return r.startsWith("w") || "native".equals(r) ? r : "w960";
-        }
+        if (r == null) return "720";
+        for (String k : RES_STEPS) if (k.equals(r)) return r;
+        return "720";
     }
     String resPref(SharedPreferences p) { return normRes(p.getString(PREF_RES, defaultRes())); }
-    String resLabel(String r) {
-        if ("native".equals(r)) return "Native";
-        android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
-        getWindowManager().getDefaultDisplay().getRealMetrics(dm);
-        int dw = Math.max(dm.widthPixels, dm.heightPixels), dh = Math.min(dm.widthPixels, dm.heightPixels);
-        int w = Integer.parseInt(r.substring(1)), h = Math.round((float) dh * w / dw / 4f) * 4;
-        return w + "×" + h;
-    }
+    String resLabel(String r) { return "native".equals(r) ? "Native" : r + "p"; }
 
     private void updateSettingButtons() {
         SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
@@ -889,7 +875,7 @@ public class Launcher extends Activity {
             o.put("touch", t.substring(0, 1).toUpperCase(Locale.ROOT) + t.substring(1));
             o.put("driver", driverLabel(p));
             o.put("weak", weak(this) ? "On" : "Off");
-            if (weak(this)) { o.put("res", resLabel("w640")); o.put("preset", "Low"); if (!FrameGen.on(this)) o.put("fps", "30 FPS"); }
+            if (weak(this)) { o.put("res", "540p"); o.put("preset", "Low"); if (!FrameGen.on(this)) o.put("fps", "30 FPS"); }
             int mem = p.getInt(PREF_MEMORY, 2);
             o.put("memory", mem == 3 ? "Safe" : mem == 2 ? "Fast" : "Fastest");
             o.put("meter", p.getBoolean(PREF_FPSMETER, false) ? "On" : "Off");
@@ -1196,7 +1182,7 @@ public class Launcher extends Activity {
         i.putExtra("save_dir", saveDir(this).getAbsolutePath());
         final boolean weak = weak(this);
         i.putExtra("weak", weak);
-        i.putExtra("res_mode", weak ? "w640" : resPref(p));
+        i.putExtra("res_mode", weak ? "540" : resPref(p));
         i.putExtra("gfx_preset", weak ? "low" : p.getString(PREF_PRESET, defaultPreset()));
         i.putExtra("fps_cap", weak ? 30 : p.getInt(PREF_FPS, defaultFps()));
         if (FrameGen.on(this)) {
