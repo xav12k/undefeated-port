@@ -91,7 +91,7 @@ var W={},LANGS=[["auto","Same as phone"],["en","English"],["hi","हिन्द
 try{W=JSON.parse(Android.words())}catch(e){}
 function t(s){return W[s]||(/^\d+ (→ \d+|MB|FPS)$/.test(s)?'\u2066'+s+'\u2069':s)}
 document.querySelectorAll('[data-t]').forEach(function(e){e.textContent=t(e.textContent)});
-var S={weak:"Off",memory:"",lang:"auto",speak:"en",meter:"Off",fg:"Off",found:false,res:"",preset:"",fps:"",touch:"",driver:"",ver:"",cache:"",path:""};
+var S={decals:"On",weak:"Off",memory:"",lang:"auto",speak:"en",meter:"Off",fg:"Off",found:false,res:"",preset:"",fps:"",touch:"",driver:"",ver:"",cache:"",path:""};
 var MENU=[["PLAY","Start the game"],["GAME FILES","Auto detect"],["GRAPHICS","Resolution · FPS"],["CONTROLS","Touch · Gamepad"],["LOGS","Share log"],["UPDATES","Check · What's new"]];
 var sel=0,panel=null,prow=0,busy=false;
 function $(i){return document.getElementById(i)}
@@ -116,7 +116,7 @@ function onFrames(a){}                                  /* (Skyline keeps its ow
 function show(){var e=$('ph'+fl),o=$('ph'+(1-fl));e.style.backgroundImage='url("'+F[fi%F.length]+'")';e.classList.remove('on');void e.offsetWidth;e.classList.add('on');o.classList.remove('on');fi++;fl=1-fl}
 var PANELS={
  files:{t:"ADD GAME FILES",rows:function(){return[["Find game files","Auto detect",function(){closeP();Android.findGame()}],["Choose game folder","",function(){Android.chooseFolder();closeP()}],["Import game pack (.zip)","",function(){Android.importPack();closeP()}],["Add save file (.sav)","",function(){Android.importSave();closeP()}],["Export save file","",function(){Android.exportSave();closeP()}],["Add mod (.pak)","",function(){Android.importMod();closeP()}],["Remove all mods","",function(){Android.removeMods();closeP()}],["Game data",S.found?"FOUND ✓":"NOT FOUND",null]]}},
- gfx:{t:"GRAPHICS",rows:function(){return[["Low-end phone",S.weak,function(){cyc('weak')}],["Resolution",S.res,function(){cyc('res')}],["Quality preset",S.preset,function(){cyc('preset')}],["Frame rate",S.fps,function(){cyc('fps')}],["Frame generation",S.fg,function(){cyc('fg')}],["CPU mode (Fast: quicker, Fastest: may crash)",S.memory,function(){cyc('memory')}],["FPS meter",S.meter,function(){cyc('meter')}],["Vulkan driver",S.driver,function(){cyc('driver')}],["Import custom driver","",function(){Android.importDriver();closeP()}]]}},
+ gfx:{t:"GRAPHICS",rows:function(){return[["Low-end phone",S.weak,function(){cyc('weak')}],["Resolution",S.res,function(){cyc('res')}],["Quality preset",S.preset,function(){cyc('preset')}],["Frame rate",S.fps,function(){cyc('fps')}],["Frame generation",S.fg,function(){cyc('fg')}],["CPU mode (Fast: quicker, Fastest: may crash)",S.memory,function(){cyc('memory')}],["Decals (Off: fewer draws, a test)",S.decals,function(){cyc('decals')}],["FPS meter",S.meter,function(){cyc('meter')}],["Vulkan driver",S.driver,function(){cyc('driver')}],["Import custom driver","",function(){Android.importDriver();closeP()}]]}},
  ctl:{t:"CONTROLS",rows:function(){return[["Touch controls",S.touch,function(){cyc('touch')}],["Language",LANGS.filter(function(x){return x[0]==S.lang})[0][1],function(){openP('lang')}]]}},
  lang:{t:"Language",rows:function(){return LANGS.map(function(l){return[l[1],l[0]==S.lang?"✓":"",function(){closeP();Android.language(l[0])}]})}},
  logs:{t:"LOGS",rows:function(){return[["Copy log","",function(){Android.copyLog();closeP()}],["Export log to file","",function(){Android.exportLog();closeP()}],["Clear shader cache",S.cache,function(){Android.clearCache()}]]}},

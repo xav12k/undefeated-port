@@ -148,7 +148,8 @@ public class WdActivity extends SDLActivity {
      * settings from its command line). The heavy Unreal 5 parts are off in every preset: Lumen, virtual shadow maps,
      * Nanite and temporal super resolution cost more than a phone's GPU has.
      */
-    static boolean modded;
+    static boolean modded, decalsOff;
+    static int lastScale;
     static int resWidth;                                  /* the width the game draws at (0: the screen's, with the preset's scale) */
     static void writeEngineIni(File user, String preset, boolean small, int fps, int mali, boolean made, boolean weakest) {
         boolean low = "low".equals(preset), high = "high".equals(preset);
@@ -247,14 +248,21 @@ public class WdActivity extends SDLActivity {
         java.util.LinkedHashMap<String, String> set = new java.util.LinkedHashMap<>();
         /* a mod pak (a new hero model and its textures) comes on top of the game's memory, which is near Android's limit on a phone
          * already: Android closed the game with Superman at 3 GB. Smaller textures make room for it. */
+        /* UNDEFEATED 0.2.7, a test the player turns on (GRAPHICS > Decals: Off): the game's decals ask for a depth pass of every object
+         * (r.DBuffer, which makes the early depth pass "all objects" whatever r.EarlyZPass says): in 0.2.0's log about half of the
+         * 2000-3000 draws of a picture were depth only. Without decals each object is handed over once. If the world looks wrong or
+         * the game does not start, it goes back on. */
+        String[] noDecals = { "r.DBuffer=0", "r.EarlyZPass=0", "r.EarlyZPassMovable=0" };
+        lastScale = scale;
         String[] withMods = { "r.Streaming.PoolSize=" + (low ? 250 : 400), "r.Streaming.MipBias=1", "r.Streaming.LimitPoolSizeToVRAM=1" };
-        for (String[] list : new String[][] { all, low ? lighter : null, mali != Gpu.NOT_MALI ? onMali : null, mali == Gpu.WEAK ? onSmall : null, weakest ? least : null, modded ? withMods : null }) {
+        for (String[] list : new String[][] { all, low ? lighter : null, mali != Gpu.NOT_MALI ? onMali : null, mali == Gpu.WEAK ? onSmall : null, weakest ? least : null, modded ? withMods : null, decalsOff ? noDecals : null }) {
             if (list != null) for (String v : list) if (!ue5Only(v)) set.put(v.substring(0, v.indexOf('=')), v);
         }
         for (String v : set.values()) b.append(v).append("\r\n");
         /* The main thread read 995 files in 30 s itself (689 ms of the main thread, 0.2.0's log, the city): Unreal's own loading thread
          * takes them, as on consoles. */
         /* (0.2.3 turned Unreal's loading thread on; 0.2.3 crashed after some minutes, so it is off again until a log shows it is safe) */
+        if (decalsOff) b.append("\r\n[/Script/Engine.RendererSettings]\r\nr.DBuffer=False\r\nr.EarlyZPass=0\r\n");
         b.append("\r\n[/Script/WindowsTargetPlatform.WindowsTargetSettings]\r\nDefaultGraphicsRHI=DefaultGraphicsRHI_DX11\r\n" + (low ? "AudioMaxChannels=" + (weakest ? 12 : 20) + "\r\n" : ""));
         try (FileOutputStream o = new FileOutputStream(new File(dir, "Engine.ini"))) {
             o.write(b.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -479,7 +487,9 @@ public class WdActivity extends SDLActivity {
         if (paks != null) for (File x : paks) if (Launcher.isMod(x)) { modded = true; android.util.Log.i("WDRecomp", "mod pak: " + x.getName() + " " + (x.length() >> 20) + " MB"); }
 nativeSetenv("W64_MEMLITE", modded ? "10" : "30");
         if (modded) nativeSetenv("W64_MOD_GUARD_MB", "2500");                     /* (memory every 30 s in the log: what fills it before Android closes the game) */
+        decalsOff = in != null && in.getBooleanExtra("decals_off", false);
         writeEngineIni(new File(getArguments()[1]), preset, "540".equals(resMode), fpsCap, mali, fg != null, weak);
+        nativeSetenv("W64_SCALE", String.valueOf(lastScale));
         nativeSetenv("W64_WEAK", weak ? "1" : "0");
         nativeSetenv("SE64_JIT_TSO", String.valueOf(in != null ? in.getIntExtra("memory", 3) : 3));
         String args = "-dx11 -nosplash -nomoviestartup";

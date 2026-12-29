@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.7
+
+- GRAPHICS > Decals: Off (a test, default On): r.DBuffer=0 with no early depth pass. The game's decals force a depth pass of every
+  object; in 0.2.0's log about half of the 2000-3000 draws were depth only. If the world looks wrong or the game does not start,
+  the switch goes back on.
+- The log's Render line says the size the game draws at as well (0.2.6's log: surface 1280x576, drawn at 632x284 on 540p Balanced
+  with frame generation).
+
 ## v0.2.6
 
 - GRAPHICS > CPU mode: Safe (default, as before), Fast or Fastest, the translator's memory order (SE64_JIT_TSO 3/2/1). The launcher

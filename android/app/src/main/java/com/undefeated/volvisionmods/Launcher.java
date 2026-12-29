@@ -52,6 +52,7 @@ public class Launcher extends Activity {
     static final int FPS_STEADY = 45;
     static final String PREF_TOUCH = "touch_mode"; // auto | on | off
     static final String PREF_FPSMETER = "fps_meter"; // boolean
+    static final String PREF_DECALS = "decals_off";   // boolean: the game's decal buffer and the depth pass it forces, off (a test)
     static final String PREF_WEAK = "weak_phone";     // boolean: the switch "Low-end phone", over preset, resolution and frame rate
     static final String PREF_MEMORY = "memory_rules"; // 3 | 2 | 1, the translator's memory order (SE64_JIT_TSO): only in the test app
     static boolean weak(Activity a) {
@@ -884,6 +885,7 @@ public class Launcher extends Activity {
             int mem = p.getInt(PREF_MEMORY, 3);
             o.put("memory", mem == 3 ? "Safe" : mem == 2 ? "Fast" : "Fastest");
             o.put("meter", p.getBoolean(PREF_FPSMETER, false) ? "On" : "Off");
+            o.put("decals", p.getBoolean(PREF_DECALS, false) ? "Off (test)" : "On");
             o.put("ver", BuildConfig.VERSION_NAME);
             o.put("lang", Words.chosen(this)); o.put("speak", Words.language(this));
             o.put("cache", cacheSizeLabel());
@@ -968,6 +970,11 @@ public class Launcher extends Activity {
                     js("onStatus(" + JSONObject.quote(text) + ")");
                     if (over) pushState();
                 });
+                else if ("decals".equals(key)) {
+                    SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+                    p.edit().putBoolean(PREF_DECALS, !p.getBoolean(PREF_DECALS, false)).apply();
+                    pushState();
+                }
                 else if ("meter".equals(key)) {
                     SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
                     p.edit().putBoolean(PREF_FPSMETER, !p.getBoolean(PREF_FPSMETER, false)).apply();
@@ -1201,6 +1208,7 @@ public class Launcher extends Activity {
         }
         i.putExtra("touch_mode", p.getString(PREF_TOUCH, "auto"));
         i.putExtra("fps_meter", p.getBoolean(PREF_FPSMETER, false));
+        i.putExtra("decals_off", p.getBoolean(PREF_DECALS, false));
         VulkanDriverManager.CustomDriver cd = VulkanDriverManager.findSelected(this, p);
         if (cd != null) {
             i.putExtra("vk_driver", "custom");
