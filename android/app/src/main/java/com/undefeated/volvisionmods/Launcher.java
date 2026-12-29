@@ -44,7 +44,7 @@ import java.util.Locale;
  * (Auto / Bundled Turnip / System / Custom .zip/.so), saves, presets, and launches the game.
  */
 public class Launcher extends Activity {
-    private static final int PICK_FOLDER = 1, PICK_PACK = 2, PICK_DRIVER = 3, EXPORT_LOG = 4, EXPORT_TEXTS = 5;
+    private static final int PICK_FOLDER = 1, PICK_PACK = 2, PICK_DRIVER = 3, EXPORT_LOG = 4, EXPORT_TEXTS = 5, IMPORT_SAVE = 6, EXPORT_SAVE = 7;
     static final String PREFS = "wdrecomp";
     static final String PREF_RES = "res_mode";     // 540 | 720 | 900 | native
     static final String PREF_PRESET = "gfx_preset"; // low | balanced | high
@@ -913,6 +913,8 @@ public class Launcher extends Activity {
         }
         @JavascriptInterface public void chooseFolder() { ui.post(Launcher.this::pickFolder); }
         @JavascriptInterface public void importPack() { ui.post(Launcher.this::pickPack); }
+        @JavascriptInterface public void importSave() { ui.post(Launcher.this::pickSave); }
+        @JavascriptInterface public void exportSave() { ui.post(Launcher.this::saveOut); }
         @JavascriptInterface public void importDriver() { ui.post(Launcher.this::pickDriver); }
         @JavascriptInterface public void copyLog() { ui.post(Launcher.this::copyRuntimeLog); }
         @JavascriptInterface public void exportLog() { ui.post(Launcher.this::exportRuntimeLog); }
@@ -1220,6 +1222,70 @@ public class Launcher extends Activity {
         if (webGone) { webGone = false; setupWeb(); }
     }
 
+    /* The game's saves (Unreal: %LOCALAPPDATA%\UNDEFEATED\Saved\SaveGames, here inside the app's own folder, which file managers
+     * can't open on newer Android): a .sav from a PC or another phone goes in with one tap, and comes out the same way. */
+    static File saveGames(Activity a) { return new File(userDir(a), "C/Users/Player/AppData/Local/UNDEFEATED/Saved/SaveGames"); }
+    private void pickSave() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        try { startActivityForResult(i, IMPORT_SAVE); } catch (Exception e) { pushStatus(Words.t("No file picker on this phone")); }
+    }
+    private void saveOut() {
+        if (!new File(saveGames(this), "SaveData.sav").isFile()) { pushStatus(Words.t("No save yet: play the game first")); return; }
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("application/octet-stream");
+        i.putExtra(Intent.EXTRA_TITLE, "SaveData.sav");
+        try { startActivityForResult(i, EXPORT_SAVE); } catch (Exception e) { pushStatus(Words.t("No file picker on this phone")); }
+    }
+    private String shownName(Uri uri) {
+        try (android.database.Cursor c = getContentResolver().query(uri, new String[] { android.provider.OpenableColumns.DISPLAY_NAME }, null, null, null)) {
+            if (c != null && c.moveToFirst()) return c.getString(0);
+        } catch (Exception ignored) { }
+        return null;
+    }
+    private void saveIn(Uri uri) {
+        new Thread(() -> {
+            try {
+                java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+                try (java.io.InputStream in = getContentResolver().openInputStream(uri)) {
+                    if (in == null) throw new java.io.IOException("no file");
+                    byte[] buf = new byte[65536];
+                    for (int n; (n = in.read(buf)) > 0; ) { b.write(buf, 0, n); if (b.size() > 64 << 20) throw new java.io.IOException("too big"); }
+                }
+                byte[] d = b.toByteArray();
+                if (d.length < 4 || d[0] != 'G' || d[1] != 'V' || d[2] != 'A' || d[3] != 'S') {          // (every Unreal save starts with GVAS)
+                    ui.post(() -> pushStatus(Words.t("That is not an UNDEFEATED save (.sav)")));
+                    return;
+                }
+                String name = shownName(uri);
+                if (name == null || !name.toLowerCase(Locale.ROOT).endsWith(".sav") || name.contains("/")) name = "SaveData.sav";
+                File dir = saveGames(this), f = new File(dir, name);
+                if (!dir.isDirectory() && !dir.mkdirs()) throw new java.io.IOException("folder");
+                if (f.isFile()) { File bak = new File(dir, name + ".bak"); bak.delete(); f.renameTo(bak); }
+                try (java.io.FileOutputStream o = new java.io.FileOutputStream(f)) { o.write(d); }
+                final String shown = name;
+                ui.post(() -> pushStatus(Words.t("Save added") + ": " + shown));
+            } catch (Exception e) {
+                ui.post(() -> pushStatus(Words.t("The save could not be added") + " (" + e.getMessage() + ")"));
+            }
+        }, "save-in").start();
+    }
+    private void saveTo(Uri uri) {
+        new Thread(() -> {
+            try (java.io.FileInputStream in = new java.io.FileInputStream(new File(saveGames(this), "SaveData.sav"));
+                 java.io.OutputStream o = getContentResolver().openOutputStream(uri, "wt")) {
+                if (o == null) throw new java.io.IOException("no file");
+                byte[] buf = new byte[65536];
+                for (int n; (n = in.read(buf)) > 0; ) o.write(buf, 0, n);
+                ui.post(() -> pushStatus(Words.t("Save exported")));
+            } catch (Exception e) {
+                ui.post(() -> pushStatus(Words.t("The save could not be exported") + " (" + e.getMessage() + ")"));
+            }
+        }, "save-out").start();
+    }
+
     private void pickPack() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -1243,6 +1309,8 @@ public class Launcher extends Activity {
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
         if (req == EXPORT_TEXTS && res == RESULT_OK && data != null && data.getData() != null) { writeTexts(data.getData()); return; }
+        if (req == IMPORT_SAVE && res == RESULT_OK && data != null && data.getData() != null) { saveIn(data.getData()); return; }
+        if (req == EXPORT_SAVE && res == RESULT_OK && data != null && data.getData() != null) { saveTo(data.getData()); return; }
         if (req == EXPORT_LOG && res == RESULT_OK && data != null && data.getData() != null) {
             Uri uri = data.getData();
             new Thread(() -> {

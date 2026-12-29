@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.1
+
+- GAME FILES has two new rows: "Add save file (.sav)" puts a save from a PC or another phone where the game reads it (the save there
+  before is kept as .bak), and "Export save file" writes the game's save out. Only real Unreal saves (they start with GVAS) go in.
+
 ## v0.2.0
 
 From the 0.1.9 log (Low, 720): 23 to 28 fps with uneven pictures, the phone not hot. The main thread and the render thread both
