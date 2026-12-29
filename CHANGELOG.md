@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.1.7
+
+- New touch buttons, HERO, the first style now: round ice-blue glass with a white edge and a soft electric glow, white line pictures
+  of the hero's moves. One big PUNCH bottom right (X), around it JUMP (A), DASH (B), GRAB (Y) and POWER (RT), AIM (LT) and RB above,
+  LB top left; move with the left half of the screen, look with the right half. What each button presses can be changed (pencil).
+  The star still switches to the whole gamepad, and GLASS PAD is still under STYLE.
+
 ## v0.1.6
 
 From the 0.1.5 log (Balanced, no frame generation): graphics memory is no longer asked for again and again (2 to 7 times in 30 s,
