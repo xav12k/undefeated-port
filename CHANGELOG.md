@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.2.3
+
+- Resolution is now the size the game draws at, in steps: 640, 768, 854, 960, 1120, 1280, 1600, 1920 wide, or the screen's (shown as
+  width x height for the phone). The phone scales it up, and the game draws at 100 % of it (no second smaller step). Old settings
+  become the nearest step (720p -> 854).
+- Unreal's own loading thread is on (s.AsyncLoadingThreadEnabled): in 0.2.0's log the main thread read 995 files in 30 s itself.
+- Fewer objects on Low (view distance 0.3, simpler shapes sooner, fewer plants), small objects left out of the depth pass, fewer
+  particles on Low and Balanced.
+
 ## v0.2.2
 
 - GAME FILES: "Add mod (.pak)" puts a mod pak in the game's Content/Paks folder (it gets _P at the end of its name so it wins over

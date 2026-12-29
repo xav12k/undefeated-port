@@ -149,6 +149,7 @@ public class WdActivity extends SDLActivity {
      * Nanite and temporal super resolution cost more than a phone's GPU has.
      */
     static boolean modded;
+    static int resWidth;                                  /* the width the game draws at (0: the screen's, with the preset's scale) */
     static void writeEngineIni(File user, String preset, boolean small, int fps, int mali, boolean made, boolean weakest) {
         boolean low = "low".equals(preset), high = "high".equals(preset);
         int scale = low ? 70 : high ? 100 : 80;
@@ -157,6 +158,7 @@ public class WdActivity extends SDLActivity {
          * made picture too late) */
         if (made && !low) scale = scale * 5 / 6;
         if (small) scale = scale * 3 / 4;
+        if (resWidth > 0) scale = 100;                       /* (the size picked is the size drawn: the phone scales it up) */
         String[] all = {
             "r.DynamicGlobalIlluminationMethod=0", "r.ReflectionMethod=0", "r.Lumen.DiffuseIndirect.Allow=0", "r.Lumen.Reflections.Allow=0",
             "r.Shadow.Virtual.Enable=0", "r.Nanite=0", "r.MegaLights.Allow=0", "r.HairStrands.Enable=0", "r.RayTracing=0",
@@ -183,19 +185,23 @@ public class WdActivity extends SDLActivity {
             "r.AmbientOcclusionLevels=" + (low ? 0 : 1), "r.BloomQuality=" + (low ? 1 : 3),
             "r.ShadowQuality=" + (low ? 0 : high ? 3 : 2), "r.Shadow.MaxResolution=" + (high ? 2048 : 1024),
             "r.Shadow.MaxCSMResolution=" + (high ? 2048 : 1024), "r.Shadow.CSM.MaxCascades=" + (low ? 1 : high ? 2 : 1),
-            "r.ViewDistanceScale=" + (low ? "0.4" : high ? "0.9" : "0.45"), "foliage.DensityScale=" + (low ? "0.3" : high ? "0.7" : "0.3"),
+            "r.ViewDistanceScale=" + (low ? "0.3" : high ? "0.9" : "0.4"), "foliage.DensityScale=" + (low ? "0.2" : high ? "0.7" : "0.3"),
             "r.SkeletalMeshLODBias=" + (low ? 2 : high ? 0 : 1), "r.MaxAnisotropy=" + (low ? 1 : high ? 4 : 2),
             "r.ContactShadows=0", "r.CapsuleShadows=0", "r.SceneColorFringeQuality=0", "r.LocalExposure=0", "r.EyeAdaptation.MethodOverride=2",
             "a.URO.Enable=1", "tick.AllowBatchedTicks=1", "r.Shadow.RadiusThreshold=" + (high ? "0.02" : low ? "0.05" : "0.1"),
             /* shadows took 7 to 9 ms in a crowded street on Balanced (0.2.5's log: 960 objects, 2 million corners) */
             "r.Shadow.DistanceScale=" + (high ? "1.0" : "0.5"),
-            "r.StaticMeshLODDistanceScale=" + (low ? "3.0" : high ? "1.0" : "2.5"), "r.DetailMode=" + (low ? 0 : high ? 2 : 1),
+            "r.StaticMeshLODDistanceScale=" + (low ? "4.0" : high ? "1.0" : "2.5"), "r.DetailMode=" + (low ? 0 : high ? 2 : 1),
             "fx.Niagara.QualityLevel=" + (low ? 0 : high ? 2 : 1), "r.ParticleLODBias=" + (low ? 2 : high ? 0 : 1),
             "r.Streaming.PoolSize=" + (low ? 500 : high ? 1000 : 700),
             /* UNDEFEATED 0.1.4: the render thread is what the pictures wait for (0.1.3's log, 1300 to 3200 draws on Low). No depth pass of
              * its own on Low and Balanced: every object is handed over once instead of twice. The texture pool is not cut to what the driver calls
              * video memory (0.1.9: smaller again, 500 MB on Low, and free to shrink, for a screen recorder beside the game), and textures are looked at over 10 pictures instead of 5: fewer textures made again. */
             "r.EarlyZPass=" + (high ? 3 : 0), "r.Streaming.LimitPoolSizeToVRAM=0", "r.Streaming.FramesForFullUpdate=10",
+            /* UNDEFEATED 0.2.3 (0.2.0's log, the city: 2000 to 3100 draws, the main thread 40 to 50 ms and the render thread 30 ms of each
+             * picture). The game's decals still ask for a depth pass of every object (865 objects drawn twice): small ones are left out of
+             * it, they are drawn once all the same. Fewer sparks and smoke on Low. */
+            "r.MinScreenRadiusForDepthPrepass=" + (high ? "0.03" : low ? "0.3" : "0.15"), "r.EmitterSpawnRateScale=" + (low ? "0.5" : high ? "1.0" : "0.75"),
         };
         /* Low: what the graphics chip does without being missed at this resolution (all of them exist in this game's engine) */
         String[] lighter = {
@@ -246,6 +252,9 @@ public class WdActivity extends SDLActivity {
             if (list != null) for (String v : list) if (!ue5Only(v)) set.put(v.substring(0, v.indexOf('=')), v);
         }
         for (String v : set.values()) b.append(v).append("\r\n");
+        /* The main thread read 995 files in 30 s itself (689 ms of the main thread, 0.2.0's log, the city): Unreal's own loading thread
+         * takes them, as on consoles. */
+        b.append("\r\n[/Script/Engine.StreamingSettings]\r\ns.AsyncLoadingThreadEnabled=True\r\ns.EventDrivenLoaderEnabled=True\r\n");
         b.append("\r\n[/Script/WindowsTargetPlatform.WindowsTargetSettings]\r\nDefaultGraphicsRHI=DefaultGraphicsRHI_DX11\r\n" + (low ? "AudioMaxChannels=" + (weakest ? 12 : 20) + "\r\n" : ""));
         try (FileOutputStream o = new FileOutputStream(new File(dir, "Engine.ini"))) {
             o.write(b.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -455,7 +464,9 @@ public class WdActivity extends SDLActivity {
         nativeSetenv("W64_FG", fg != null ? "1" : "0");
         nativeSetenv("W64_FPS_STEADY", steady ? "1" : "0");
         nativeSetenv("W64_GFX_PRESET", preset);
-        String resMode = (in != null && in.hasExtra("res_mode")) ? in.getStringExtra("res_mode") : prefs.getString(Launcher.PREF_RES, "720");
+        String resMode = (in != null && in.hasExtra("res_mode")) ? in.getStringExtra("res_mode") : prefs.getString(Launcher.PREF_RES, "w960");
+        resMode = Launcher.normRes(resMode);
+        resWidth = resMode.startsWith("w") ? Integer.parseInt(resMode.substring(1)) : 0;
         String gpu = Gpu.name(this);
         int mali = Gpu.mali(gpu);
         nativeSetenv("W64_GPU_KIND", (mali == Gpu.NOT_MALI ? "not a Mali" : mali == Gpu.WEAK ? "small Mali" : mali == Gpu.MID ? "middle Mali" : "large Mali") + " (" + gpu + ")");
@@ -467,7 +478,7 @@ public class WdActivity extends SDLActivity {
         modded = false;
         if (paks != null) for (File x : paks) if (Launcher.isMod(x)) { modded = true; android.util.Log.i("WDRecomp", "mod pak: " + x.getName() + " " + (x.length() >> 20) + " MB"); }
         nativeSetenv("W64_MEMLITE", "30");                     /* (memory every 30 s in the log: what fills it before Android closes the game) */
-        writeEngineIni(new File(getArguments()[1]), preset, "540".equals(resMode), fpsCap, mali, fg != null, weak);
+        writeEngineIni(new File(getArguments()[1]), preset, false, fpsCap, mali, fg != null, weak);
         nativeSetenv("W64_WEAK", weak ? "1" : "0");
         nativeSetenv("SE64_JIT_TSO", String.valueOf(in != null ? in.getIntExtra("memory", 3) : 3));
         String args = "-dx11 -nosplash -nomoviestartup";
@@ -510,7 +521,7 @@ public class WdActivity extends SDLActivity {
 
         /* Internal render resolution scaling (preserving exact device aspect ratio) */
         if (!"native".equals(resMode)) {
-            int maxW = "900".equals(resMode) ? 1600 : "1080".equals(resMode) ? 1920 : 1280;
+            int maxW = resWidth > 0 ? resWidth : 1280;
             DisplayMetrics dm = new DisplayMetrics();
             getWindowManager().getDefaultDisplay().getRealMetrics(dm);
             int w = Math.max(dm.widthPixels, dm.heightPixels), h = Math.min(dm.widthPixels, dm.heightPixels);
