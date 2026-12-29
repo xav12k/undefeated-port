@@ -1,4 +1,5 @@
-# Test builds for this private repository: the plain APK goes to a pre-release, signed with the one key kept in the repo secrets.
+# Test builds. The APK is locked (ci/build-lock.pem) before it leaves this machine: only the developer can open it. Signed with the one
+# key kept in the repo secrets when they are there.
 name: Build
 on:
   push:
@@ -33,13 +34,14 @@ jobs:
         run: |
           chmod +x build.sh tools/*.sh
           ./build.sh --lazy
-      - name: Store
+      - name: Lock and store
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          APK=$(ls out/UndefeatedAndroid-Lazy-*.apk | head -n 1)
+          APK=$(ls out/UndefeatedAndroid-Lazy-*.apk | head -n 1); L="$(basename "$APK").locked"
+          openssl cms -encrypt -binary -aes-256-cbc -stream -outform DER -in "$APK" -out "$L" ci/build-lock.pem
           sha256sum "$APK" | cut -d' ' -f1 > SHA256.txt
-          gh release create "build-${{ github.run_number }}" "$APK" SHA256.txt --prerelease --title "Test build ${{ github.run_number }}" --notes "Test build for the developer. Private repository, no game files inside."
+          gh release create "build-${{ github.run_number }}" "$L" SHA256.txt --prerelease --title "Locked test build ${{ github.run_number }}" --notes "Not for download: this file is encrypted, for the developer only. There is no public release yet."
       - name: Remove the key
         if: always()
         run: rm -rf signing

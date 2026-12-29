@@ -8,6 +8,7 @@
 - The game's own quality choice (GameUserSettings.ini, Epic by default) now follows the launcher's preset: Low 0, Balanced 1, High 2.
   It covered the effects, post processing, textures, foliage and view distance that Engine.ini did not name.
 - Balanced: one shadow cascade instead of two, a little less far detail and grass (fewer draws for the render thread).
+- Test builds on GitHub are locked (encrypted) again, like GALVAN's: only the developer can open them.
 - STEADY can go down to an even 30 fps now (it stopped at 40, which this game did not hold, and then ran unevenly at 25).
 
 ## v0.1.2
