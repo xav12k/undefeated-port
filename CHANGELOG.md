@@ -6,6 +6,10 @@
   width x height for the phone). The phone scales it up, and the game draws at 100 % of it (no second smaller step). Old settings
   become the nearest step (720p -> 854).
 - Unreal's own loading thread is on (s.AsyncLoadingThreadEnabled): in 0.2.0's log the main thread read 995 files in 30 s itself.
+- Mod guard: with a mod pak, if the game passes 2500 MB in its first 4 minutes (the Superman mod climbed past 3 GB on the black
+  loading screen and Android closed the other apps, then the game), the game stops itself and the launcher moves the mods to
+  UNDEFEATED/ModsOff and says why.
+- Less memory: texture pool 400 MB on Low, 600 on Balanced, 900 on High (250/400 with a mod).
 - Fewer objects on Low (view distance 0.3, simpler shapes sooner, fewer plants), small objects left out of the depth pass, fewer
   particles on Low and Balanced.
 

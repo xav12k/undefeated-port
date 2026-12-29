@@ -106,6 +106,7 @@ static void *memlite_thread(void *arg)
 {
     int secs = (int)(intptr_t)arg;
     long peak = 0;
+    int waited = 0;
     for (;;) {
         sleep((unsigned)secs);
         FILE *f = fopen("/proc/self/status", "r");
@@ -118,6 +119,18 @@ static void *memlite_thread(void *arg)
         }
         fclose(f);
         if (rss > peak) peak = rss;
+        /* UNDEFEATED 0.2.3: with a mod pak the loading screen climbed past 3 GB (the Superman mod, 0.2.2's log), Android closed the
+         * player's other apps first and then the game. Before that happens the game stops itself, and the launcher turns the mods off. */
+        const char *g = getenv("W64_MOD_GUARD_MB");
+        waited += secs;
+        if (g && waited <= 240 && (rss >> 10) >= atol(g)) {
+            char m[1100];
+            snprintf(m, sizeof m, "%s/mod-too-big.txt", w64_userdir);
+            FILE *o = fopen(m, "w");
+            if (o) { fprintf(o, "%ld\n", rss >> 10); fclose(o); }
+            w64_log("[mem] %ld MB while loading with a mod (limit %s): the game stops, the launcher turns the mods off", rss >> 10, g);
+            _exit(0);
+        }
         w64_log("[mem] %ld MB in use (own %ld, files %ld, shared %ld), %ld MB swapped, highest %ld MB",
                 rss >> 10, anon >> 10, file >> 10, shm >> 10, swap >> 10, peak >> 10);
     }

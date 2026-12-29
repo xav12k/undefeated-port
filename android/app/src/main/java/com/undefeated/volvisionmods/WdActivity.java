@@ -193,7 +193,7 @@ public class WdActivity extends SDLActivity {
             "r.Shadow.DistanceScale=" + (high ? "1.0" : "0.5"),
             "r.StaticMeshLODDistanceScale=" + (low ? "4.0" : high ? "1.0" : "2.5"), "r.DetailMode=" + (low ? 0 : high ? 2 : 1),
             "fx.Niagara.QualityLevel=" + (low ? 0 : high ? 2 : 1), "r.ParticleLODBias=" + (low ? 2 : high ? 0 : 1),
-            "r.Streaming.PoolSize=" + (low ? 500 : high ? 1000 : 700),
+            "r.Streaming.PoolSize=" + (low ? 400 : high ? 900 : 600),
             /* UNDEFEATED 0.1.4: the render thread is what the pictures wait for (0.1.3's log, 1300 to 3200 draws on Low). No depth pass of
              * its own on Low and Balanced: every object is handed over once instead of twice. The texture pool is not cut to what the driver calls
              * video memory (0.1.9: smaller again, 500 MB on Low, and free to shrink, for a screen recorder beside the game), and textures are looked at over 10 pictures instead of 5: fewer textures made again. */
@@ -247,7 +247,7 @@ public class WdActivity extends SDLActivity {
         java.util.LinkedHashMap<String, String> set = new java.util.LinkedHashMap<>();
         /* a mod pak (a new hero model and its textures) comes on top of the game's memory, which is near Android's limit on a phone
          * already: Android closed the game with Superman at 3 GB. Smaller textures make room for it. */
-        String[] withMods = { "r.Streaming.PoolSize=" + (low ? 300 : 450), "r.Streaming.MipBias=1", "r.Streaming.LimitPoolSizeToVRAM=1" };
+        String[] withMods = { "r.Streaming.PoolSize=" + (low ? 250 : 400), "r.Streaming.MipBias=1", "r.Streaming.LimitPoolSizeToVRAM=1" };
         for (String[] list : new String[][] { all, low ? lighter : null, mali != Gpu.NOT_MALI ? onMali : null, mali == Gpu.WEAK ? onSmall : null, weakest ? least : null, modded ? withMods : null }) {
             if (list != null) for (String v : list) if (!ue5Only(v)) set.put(v.substring(0, v.indexOf('=')), v);
         }
@@ -477,7 +477,8 @@ public class WdActivity extends SDLActivity {
         File[] paks = new File(getArguments()[0], "UNDEFEATED/Content/Paks").listFiles();
         modded = false;
         if (paks != null) for (File x : paks) if (Launcher.isMod(x)) { modded = true; android.util.Log.i("WDRecomp", "mod pak: " + x.getName() + " " + (x.length() >> 20) + " MB"); }
-        nativeSetenv("W64_MEMLITE", "30");                     /* (memory every 30 s in the log: what fills it before Android closes the game) */
+nativeSetenv("W64_MEMLITE", modded ? "10" : "30");
+        if (modded) nativeSetenv("W64_MOD_GUARD_MB", "2500");                     /* (memory every 30 s in the log: what fills it before Android closes the game) */
         writeEngineIni(new File(getArguments()[1]), preset, false, fpsCap, mali, fg != null, weak);
         nativeSetenv("W64_WEAK", weak ? "1" : "0");
         nativeSetenv("SE64_JIT_TSO", String.valueOf(in != null ? in.getIntExtra("memory", 3) : 3));

@@ -1062,6 +1062,7 @@ public class Launcher extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        modsOffIfTooBig();
         updateJitCacheButton();
         updateSettingButtons();
         if (play != null && importer == null) refresh();
@@ -1358,6 +1359,20 @@ public class Launcher extends Activity {
                 ui.post(() -> pushStatus(Words.t("The mod could not be added") + " (" + e.getMessage() + ")"));
             }
         }, "mod-in").start();
+    }
+    /* The game stopped itself because a mod made the loading climb past the memory limit (memreport.c): the mods move to ModsOff, out
+     * of Unreal's sight, so the next start works, and the player hears why. */
+    private void modsOffIfTooBig() {
+        File m = new File(userDir(this), "mod-too-big.txt");
+        if (!m.isFile()) return;
+        String mb = readSmallFile(m).trim();
+        m.delete();
+        File off = new File(gameDir(this), "UNDEFEATED/ModsOff");
+        File[] all = paksDir(this).listFiles();
+        StringBuilder names = new StringBuilder();
+        if (all != null) for (File f : all) if (isMod(f)) { off.mkdirs(); if (f.renameTo(new File(off, f.getName()))) names.append(names.length() > 0 ? ", " : "").append(f.getName()); }
+        final String text = "The mod " + names + " used " + mb + " MB while the game was loading, more than this phone can give it, so I turned it off. Your other apps are safe.";
+        ui.postDelayed(() -> { pushStatus(text); android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show(); }, 1500);
     }
     private void dropMods() {
         File[] all = paksDir(this).listFiles();
