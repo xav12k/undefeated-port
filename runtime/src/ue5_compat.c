@@ -420,6 +420,22 @@ uint64_t w64_data_import(const char *dll, const char *name)
     if (!strcmp(name, "?id@?$ctype@_W@std@@2V0locale@2@A")) return (uint64_t)(uintptr_t)&g_msvcp_id_ctype_w;
     if (!strcmp(name, "?id@?$collate@D@std@@2V0locale@2@A")) { msvcp_init_locale(); return (uint64_t)(uintptr_t)&g_msvcp_id_collate_c; }
     if (!strcmp(name, "?_Raise_handler@std@@3P6AXAEBVexception@stdext@@@ZEA")) return (uint64_t)(uintptr_t)&g_msvcp_raise_handler;
+    /* _Dconst numbers of the C++ library (UNDEFEATED, UE 4.18): 16 bytes each, a double at the start (long double = double on x64) */
+    {
+        static const uint64_t inf[2] = { 0x7FF0000000000000ull, 0 }, nan_[2] = { 0x7FF8000000000000ull, 0 }, snan[2] = { 0x7FF0000000000001ull, 0 },
+                              denorm[2] = { 1ull, 0 }, eps[2] = { 0x3CB0000000000000ull, 0 };
+        static const uint32_t finf[4] = { 0x7F800000u }, fnan[4] = { 0x7FC00000u }, fsnan[4] = { 0x7F800001u }, fdenorm[4] = { 1u }, feps[4] = { 0x34000000u };
+        if (!strcmp(name, "_Inf") || !strcmp(name, "_LInf")) return (uint64_t)(uintptr_t)inf;
+        if (!strcmp(name, "_Nan") || !strcmp(name, "_LNan")) return (uint64_t)(uintptr_t)nan_;
+        if (!strcmp(name, "_Snan") || !strcmp(name, "_LSnan")) return (uint64_t)(uintptr_t)snan;
+        if (!strcmp(name, "_Denorm") || !strcmp(name, "_LDenorm")) return (uint64_t)(uintptr_t)denorm;
+        if (!strcmp(name, "_Eps") || !strcmp(name, "_LEps")) return (uint64_t)(uintptr_t)eps;
+        if (!strcmp(name, "_FInf")) return (uint64_t)(uintptr_t)finf;
+        if (!strcmp(name, "_FNan")) return (uint64_t)(uintptr_t)fnan;
+        if (!strcmp(name, "_FSnan")) return (uint64_t)(uintptr_t)fsnan;
+        if (!strcmp(name, "_FDenorm")) return (uint64_t)(uintptr_t)fdenorm;
+        if (!strcmp(name, "_FEps")) return (uint64_t)(uintptr_t)feps;
+    }
     return 0;
 }
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.1.1
+
+- Phase 2 starts: the 30 functions the game asked for and the app did not have are there now, all at once: strcpy, strcat, wcslen,
+  towlower, atol, _getch, the number _Inf, 7 internet functions (they answer "no internet", so the game goes on offline) and 16
+  LDAP functions (unused by the game; they answer "no server").
+- tools/missing_imports.py looks them up exactly the way the app does; for this game it now says 0 missing.
+- When the game crashes, the log also shows the texts found on its stack, such as an error message the game had just written.
+  0.1.0 stopped in Unreal's memory manager before the game could show its own error.
+
 ## v0.1.0
 
 - First build of the UNDEFEATED port, from the code of the GALVAN port 0.3.23.

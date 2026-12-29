@@ -66,6 +66,21 @@ void w64_backtrace(CPU *c)
             n++;
         }
     }
+    /* Text on the stack: an error message the game had just written (UE's LowLevelFatalError, check() texts) tells what went
+     * wrong even when the game could not show it. UTF-16 runs of 16+ plain letters, then 8-bit ones. */
+    int shown = 0;
+    for (uint64_t p = c->rsp; p + 2 <= base && p < c->rsp + 0x10000 && shown < 8; ) {
+        uint64_t q = p; char t[240]; int k = 0;
+        while (q + 2 <= base && q < c->rsp + 0x10000) { uint16_t ch = (uint16_t)(rd8(q) | rd8(q + 1) << 8); if (ch < 32 || ch > 126) break; if (k < 238) t[k++] = (char)ch; q += 2; }
+        if (k >= 16) { t[k] = 0; w64_log("  [text rsp+%#llx] %s", (unsigned long long)(p - c->rsp), t); shown++; p = q; continue; }
+        p += 2;
+    }
+    for (uint64_t p = c->rsp; p + 1 <= base && p < c->rsp + 0x10000 && shown < 12; ) {
+        uint64_t q = p; char t[240]; int k = 0;
+        while (q + 1 <= base && q < c->rsp + 0x10000) { uint8_t ch = rd8(q); if (ch < 32 || ch > 126) break; if (k < 238) t[k++] = (char)ch; q++; }
+        if (k >= 24) { t[k] = 0; w64_log("  [text8 rsp+%#llx] %s", (unsigned long long)(p - c->rsp), t); shown++; p = q; continue; }
+        p++;
+    }
 }
 
 void w64_fatal(CPU *c, const char *fmt, ...)
