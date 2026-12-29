@@ -655,6 +655,9 @@ public class PadView extends View {
     private boolean isDown(Btn b) { for (int i = 0; i < owner.size(); i++) if (owner.valueAt(i) == b) return true; return false; }
 
     @Override protected void onDraw(Canvas cv) {
+        try { draw2(cv); } catch (RuntimeException e) { JavaCrash.caught("drawing the touch buttons", e); }
+    }
+    private void draw2(Canvas cv) {
         if (edit) { drawEdit(cv); return; }
         /* show / hide: a small gamepad outline */
         stroke.setColor(LINE); stroke.setAlpha(shown ? 90 : 170); stroke.setStrokeWidth(u * 0.05f);
@@ -837,6 +840,9 @@ public class PadView extends View {
     }
 
     @Override public boolean onTouchEvent(MotionEvent e) {
+        try { return touch2(e); } catch (RuntimeException x) { JavaCrash.caught("a touch", x); release(); return true; }
+    }
+    private boolean touch2(MotionEvent e) {
         if (edit) { editTouch(e); return true; }
         int a = e.getActionMasked(), idx = e.getActionIndex(), id = e.getPointerId(idx);
         switch (a) {

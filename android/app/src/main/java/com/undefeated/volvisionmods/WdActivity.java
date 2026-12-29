@@ -177,13 +177,13 @@ public class WdActivity extends SDLActivity {
             "r.AmbientOcclusionLevels=" + (low ? 0 : 1), "r.BloomQuality=" + (low ? 1 : 3),
             "r.ShadowQuality=" + (low ? 0 : high ? 3 : 2), "r.Shadow.MaxResolution=" + (high ? 2048 : 1024),
             "r.Shadow.MaxCSMResolution=" + (high ? 2048 : 1024), "r.Shadow.CSM.MaxCascades=" + (low ? 1 : high ? 2 : 1),
-            "r.ViewDistanceScale=" + (low ? "0.4" : high ? "0.9" : "0.5"), "foliage.DensityScale=" + (low ? "0.3" : high ? "0.7" : "0.4"),
+            "r.ViewDistanceScale=" + (low ? "0.4" : high ? "0.9" : "0.45"), "foliage.DensityScale=" + (low ? "0.3" : high ? "0.7" : "0.3"),
             "r.SkeletalMeshLODBias=" + (low ? 2 : high ? 0 : 1), "r.MaxAnisotropy=" + (low ? 1 : high ? 4 : 2),
             "r.ContactShadows=0", "r.CapsuleShadows=0", "r.SceneColorFringeQuality=0", "r.LocalExposure=0", "r.EyeAdaptation.MethodOverride=2",
-            "a.URO.Enable=1", "tick.AllowBatchedTicks=1", "r.Shadow.RadiusThreshold=" + (high ? "0.02" : low ? "0.05" : "0.08"),
+            "a.URO.Enable=1", "tick.AllowBatchedTicks=1", "r.Shadow.RadiusThreshold=" + (high ? "0.02" : low ? "0.05" : "0.1"),
             /* shadows took 7 to 9 ms in a crowded street on Balanced (0.2.5's log: 960 objects, 2 million corners) */
-            "r.Shadow.DistanceScale=" + (high ? "1.0" : "0.7"),
-            "r.StaticMeshLODDistanceScale=" + (low ? "3.0" : high ? "1.0" : "2.0"), "r.DetailMode=" + (low ? 0 : high ? 2 : 1),
+            "r.Shadow.DistanceScale=" + (high ? "1.0" : "0.5"),
+            "r.StaticMeshLODDistanceScale=" + (low ? "3.0" : high ? "1.0" : "2.5"), "r.DetailMode=" + (low ? 0 : high ? 2 : 1),
             "fx.Niagara.QualityLevel=" + (low ? 0 : high ? 2 : 1), "r.ParticleLODBias=" + (low ? 2 : high ? 0 : 1),
             "r.Streaming.PoolSize=" + (low ? 800 : high ? 1200 : 900),
             /* UNDEFEATED 0.1.4: the render thread is what the pictures wait for (0.1.3's log, 1300 to 3200 draws on Low). No depth pass of
@@ -350,6 +350,7 @@ public class WdActivity extends SDLActivity {
     @Override protected void attachBaseContext(android.content.Context c) { super.attachBaseContext(Words.wrap(c)); Words.load(c); }
 
     @Override protected void onCreate(Bundle b) {
+        JavaCrash.install(this);
         super.onCreate(b);
         registerReceiver(battery, new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
         if (mSurface == null) return;

@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.1.6
+
+From the 0.1.5 log (Balanced, no frame generation): graphics memory is no longer asked for again and again (2 to 7 times in 30 s,
+was 800), but the game closed with a Java error that left no trace, and the prime core went back and forth between two threads.
+- A Java crash writes its stack to user/crash-java.txt, and the copied log shows it. An error in the touch buttons is caught and
+  written there instead of closing the game.
+- The prime core: work is counted in clock cycles, the other thread must do a quarter more 3 times in a row, and it stays put 30 s.
+- Balanced draws less: shadows nearer (distance 0.5), small objects without shadows sooner, simpler models sooner, less grass, a
+  little shorter view.
+
 ## v0.1.5
 
 - New touch buttons, GLASS PAD, the first style: see-through frosted glass with a thin light edge, laid out like a gamepad (LT and LB

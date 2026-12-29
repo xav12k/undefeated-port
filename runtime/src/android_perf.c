@@ -276,10 +276,20 @@ static void prime_to_busiest(void) {
     if (d) closedir(d);
     memcpy(old, cur, sizeof cur[0] * (size_t)n); nold = n;
     if (span <= 0) return;
-    const int32_t want = top && dtop > dmain + (uint64_t)span / 10 ? top : mainid;
+    /* (0.1.5's log: it went back and forth every few seconds, because the thread on the prime core always looks less busy. So the
+     * work is counted in clock cycles, at the clock of the cores the thread is on; the other thread must do a quarter more, 3 looks
+     * in a row, and the prime core stays where it is for 30 s at least.) */
+    static int64_t moved;
+    long fp = 0, fr = 0;
+    for (int i = 0; i < 32; i++) { if (CPU_ISSET(i, &prime)) fp = cur_freq(i); else if (CPU_ISSET(i, &rest)) { long v = cur_freq(i); if (v > fr) fr = v; } }
+    if (fp <= 0 || fr <= 0) return;
+    const int32_t holds = prime_tid();
+    const double ctop = (double)dtop * (top == holds ? fp : fr), cmain = (double)dmain * (mainid == holds ? fp : fr);
+    const int32_t want = holds == mainid ? (top && ctop > cmain * 1.25 ? top : mainid) : (cmain > ctop * 1.25 || !top ? mainid : holds);
     same = want == wanted ? same + 1 : 1;
     wanted = want;
-    if (same < 2 || want == prime_tid()) return;
+    if (same < 3 || want == holds || (moved && now - moved < 30000000000LL)) return;
+    moved = now;
     const int32_t was = prime_tid();
     sched_setaffinity(was, sizeof rest, &rest);
     if (sched_setaffinity(want, sizeof prime, &prime) != 0) { sched_setaffinity(was, sizeof prime, &prime); return; }

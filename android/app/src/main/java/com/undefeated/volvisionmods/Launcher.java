@@ -493,6 +493,8 @@ public class Launcher extends Activity {
         if (hasLog) {
             appendTailFiltered(sb, logFile, 256L * 1024L, "copy-log");
         }
+        File jc = new File(userDir(this), "crash-java.txt");
+        if (jc.isFile() && jc.length() > 0L) sb.append("\n--- Java crash ---\n").append(readSmallFile(jc)).append('\n');
         File errFile = new File(userDir(this), "stderr.log");
         if (errFile.isFile() && errFile.length() > 0L) {
             String errTail = readSmallFile(errFile);
