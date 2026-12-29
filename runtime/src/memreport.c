@@ -133,6 +133,7 @@ static void *memlite_thread(void *arg)
         }
         w64_log("[mem] %ld MB in use (own %ld, files %ld, shared %ld), %ld MB swapped, highest %ld MB",
                 rss >> 10, anon >> 10, file >> 10, shm >> 10, swap >> 10, peak >> 10);
+        { void w64_va_tally_dump(void); w64_va_tally_dump(); }
     }
 }
 void w64_memreport_start(void)

@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.4
+
+- Mods: the launcher reads a pak's version. UNDEFEATED is Unreal 4.18 (exe: ++UE4+Release-4.18-CL-3832480) and reads pak versions
+  1 to 4. A newer pak (the Superman2025 mod: version 11, Oodle compression, packages cooked by 4.26 or later) is not added, and
+  one put in Content/Paks by hand goes to UNDEFEATED/ModsOff before the game starts, with the reason. Such a pak made the
+  loading screen climb past 3 GB.
+
 ## v0.2.3
 
 - Resolution is now the size the game draws at, in steps: 640, 768, 854, 960, 1120, 1280, 1600, 1920 wide, or the screen's (shown as

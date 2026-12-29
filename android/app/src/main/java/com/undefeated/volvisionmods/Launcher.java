@@ -1188,6 +1188,8 @@ public class Launcher extends Activity {
 
     private void startGame() {
         SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String moved = modsTooNew();
+        if (moved != null) { pushStatus(moved); android.widget.Toast.makeText(this, moved, android.widget.Toast.LENGTH_LONG).show(); }
         Intent i = new Intent(this, WdActivity.class);
         i.putExtra("game_dir", gameDir(this).getAbsolutePath());
         i.putExtra("user_dir", userDir(this).getAbsolutePath());
@@ -1318,6 +1320,43 @@ public class Launcher extends Activity {
         i.setType("*/*");
         try { startActivityForResult(i, IMPORT_MOD); } catch (Exception e) { pushStatus(Words.t("No file picker on this phone")); }
     }
+    /* The pak's version, from its footer (-1: not a pak). UNDEFEATED is Unreal 4.18, which reads versions 1 to 4: a mod packed with a
+     * newer Unreal (the Superman mod: version 11, Oodle compression, assets cooked by 4.26 or later) is read as garbage, and loading
+     * climbed past 3 GB. */
+    static final int GAME_PAK_VERSION = 4;
+    static int pakVersion(File f) {
+        try (java.io.RandomAccessFile r = new java.io.RandomAccessFile(f, "r")) {
+            long n = r.length();
+            if (n < 64) return -1;
+            int back = (int) Math.min(n, 1024);
+            byte[] t = new byte[back];
+            r.seek(n - back);
+            r.readFully(t);
+            for (int i = back - 44; i >= 0; i--)
+                if ((t[i] & 0xff) == 0xE1 && (t[i + 1] & 0xff) == 0x12 && (t[i + 2] & 0xff) == 0x6F && (t[i + 3] & 0xff) == 0x5A) {
+                    int v = (t[i + 4] & 0xff) | (t[i + 5] & 0xff) << 8 | (t[i + 6] & 0xff) << 16 | (t[i + 7] & 0xff) << 24;
+                    if (v >= 1 && v <= 64) return v;
+                }
+            return -1;
+        } catch (Exception e) { return -1; }
+    }
+    static String tooNew(String name, int v) {
+        return "The mod " + name + " was packed with a newer Unreal Engine (pak version " + v + ", Unreal 4.20 or later). Your UNDEFEATED files are the Unreal 4.18 version, which can't read it, so it is not added. It needs the game version the mod was made for, or a mod made for 4.18.";
+    }
+    /* Paks put in by hand: one this game can't read goes to ModsOff before the game starts, with the reason. */
+    String modsTooNew() {
+        File[] all = paksDir(this).listFiles();
+        StringBuilder b = new StringBuilder();
+        if (all != null) for (File f : all) if (isMod(f)) {
+            int v = pakVersion(f);
+            if (v > GAME_PAK_VERSION || v < 0) {
+                File off = new File(gameDir(this), "UNDEFEATED/ModsOff");
+                off.mkdirs();
+                if (f.renameTo(new File(off, f.getName()))) b.append(v < 0 ? "The file " + f.getName() + " is not an Unreal pak, so it was turned off." : tooNew(f.getName(), v).replace("so it is not added", "so it was turned off"));
+            }
+        }
+        return b.length() > 0 ? b.toString() : null;
+    }
     private static boolean pakFooter(File f) throws java.io.IOException {
         try (java.io.RandomAccessFile r = new java.io.RandomAccessFile(f, "r")) {
             long n = r.length();
@@ -1349,6 +1388,13 @@ public class Launcher extends Activity {
                     for (int n; (n = in.read(buf)) > 0; ) o.write(buf, 0, n);
                 }
                 if (!pakFooter(tmp)) { tmp.delete(); ui.post(() -> pushStatus(Words.t("That is not an Unreal .pak file"))); return; }
+                final int v = pakVersion(tmp);
+                if (v > GAME_PAK_VERSION) {
+                    tmp.delete();
+                    final String why = tooNew(name, v);
+                    ui.post(() -> { pushStatus(why); android.widget.Toast.makeText(this, why, android.widget.Toast.LENGTH_LONG).show(); });
+                    return;
+                }
                 File f = new File(dir, name);
                 f.delete();
                 if (!tmp.renameTo(f)) throw new java.io.IOException("rename");

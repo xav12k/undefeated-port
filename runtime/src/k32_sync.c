@@ -225,8 +225,45 @@ static void HeapCreate_(CPU *c) { RET(w64_handle_new(H_HEAP, NULL)); }
 static void HeapDestroy_(CPU *c) { w64_handle_close(A(0)); RET(1); }
 static size_t g_alloclog = (size_t)-1;
 static uint64_t g_big_total;
+/* W64_VATALLY=1 (UNDEFEATED 0.2.4, a mod pak made loading climb past 3 GB): every VirtualAlloc counted by the game code that asked,
+ * so the log says which part of the game keeps taking memory (w64_va_tally_dump, every [mem] line) */
+static struct { uint64_t ra; uint64_t bytes, count; } g_va[64];
+static pthread_mutex_t g_va_mu = PTHREAD_MUTEX_INITIALIZER;
+static int g_va_on = -1;
+static void va_tally(CPU *c, size_t n)
+{
+    if (g_va_on < 0) g_va_on = getenv("W64_VATALLY") != NULL;
+    if (!g_va_on) return;
+    uint64_t top = w64_teb ? rd64((uint64_t)(uintptr_t)w64_teb + TEB_STACK_BASE) : 0, ra = 0;
+    int k = 0;
+    for (uint64_t p = c->rsp; p < c->rsp + 0x400 && p + 8 <= top; p += 8) {
+        uint64_t v = rd64(p);
+        w64_module_t *m = w64_module_by_va(v);
+        if (m && v > m->base + 0x1000) { ra = v; if (++k == 2) break; }      /* (the second: above the engine's own allocator) */
+    }
+    pthread_mutex_lock(&g_va_mu);
+    int i, free_i = -1, small = 0;
+    for (i = 0; i < 64; i++) { if (g_va[i].ra == ra) break; if (!g_va[i].ra && free_i < 0) free_i = i; if (g_va[i].bytes < g_va[small].bytes) small = i; }
+    if (i == 64) { i = free_i >= 0 ? free_i : small; g_va[i].ra = ra; g_va[i].bytes = 0; g_va[i].count = 0; }
+    g_va[i].bytes += n; g_va[i].count++;
+    pthread_mutex_unlock(&g_va_mu);
+}
+void w64_va_tally_dump(void)
+{
+    if (g_va_on <= 0) return;
+    int idx[64], n = 0;
+    pthread_mutex_lock(&g_va_mu);
+    for (int i = 0; i < 64; i++) if (g_va[i].ra) idx[n++] = i;
+    for (int a = 0; a < n; a++) for (int b = a + 1; b < n; b++) if (g_va[idx[b]].bytes > g_va[idx[a]].bytes) { int t = idx[a]; idx[a] = idx[b]; idx[b] = t; }
+    char out[700]; int o = 0;
+    for (int a = 0; a < n && a < 8; a++)
+        o += snprintf(out + o, sizeof out - (size_t)o, " %llx %llu MB/%llu", (unsigned long long)g_va[idx[a]].ra, (unsigned long long)(g_va[idx[a]].bytes >> 20), (unsigned long long)g_va[idx[a]].count);
+    pthread_mutex_unlock(&g_va_mu);
+    w64_log("[mem] taken by:%s", out);
+}
 static void alloclog(CPU *c, const char *fn, size_t n)
 {
+    if (fn[0] == 'V') va_tally(c, n);
     if (g_alloclog == (size_t)-1) g_alloclog = getenv("W64_ALLOCLOG") ? (size_t)atoll(getenv("W64_ALLOCLOG")) : 0;
     if (!g_alloclog || n < g_alloclog) return;
     g_big_total += n;
