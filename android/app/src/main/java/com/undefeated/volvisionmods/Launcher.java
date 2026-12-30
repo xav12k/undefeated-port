@@ -1184,8 +1184,26 @@ public class Launcher extends Activity {
         }, "unpack").start();
     }
 
+    /* UNDEFEATED 0.2.9: a player's copy had a 292 MB UNDEFEATED-WindowsNoEditor.pak (the whole one is 1837 MB): Unreal read no
+     * footer in it and closed with "Trailing magic number ... Verify your installation", which looked like a crash of the port.
+     * The launcher looks at the game's pak first and says what is wrong. */
+    static final long MAIN_PAK_BYTES = 1837025897L;
+    String gamePakProblem() {
+        File pak = new File(gameDir(this), GameImporter.MAIN_DAT);
+        if (!pak.isFile()) return "The game file UNDEFEATED-WindowsNoEditor.pak is missing from UNDEFEATED/Content/Paks. Copy the whole game folder again.";
+        long n = pak.length();
+        if (pakVersion(pak) < 0 || n < MAIN_PAK_BYTES - (64L << 20))
+            return String.format(Locale.ROOT, "The game file UNDEFEATED-WindowsNoEditor.pak is incomplete or damaged: it is %d MB, the whole file is about %d MB. Download or copy the game again until it is whole, then start it.", n >> 20, MAIN_PAK_BYTES >> 20);
+        return null;
+    }
     private void startGame() {
         SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String bad = gamePakProblem();
+        if (bad != null) {
+            pushStatus(bad);
+            new android.app.AlertDialog.Builder(this).setTitle(Words.t("Game files incomplete")).setMessage(bad).setPositiveButton(android.R.string.ok, null).show();
+            return;
+        }
         String moved = modsTooNew();
         if (moved != null) { pushStatus(moved); android.widget.Toast.makeText(this, moved, android.widget.Toast.LENGTH_LONG).show(); }
         Intent i = new Intent(this, WdActivity.class);

@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.9
+
+- PLAY checks the game's pak first. A player's copy (Mali-G720) had a 292 MB UNDEFEATED-WindowsNoEditor.pak instead of 1837 MB; Unreal
+  stopped at "Trailing magic number ... Verify your installation" and it looked like a crash. Now the launcher says the file is
+  incomplete, how big it is and how big it should be, and does not start the game.
+
 ## v0.2.8
 
 - Graphics memory under HyperOS's 1.5 GB watch (0.2.7's log on High: 2.39 GB, "Error occurred", the game closed): texture pool
